@@ -184,17 +184,18 @@ object FrigateClient {
         return result
     }
 
-    /** go2rtc HTTP API frame snapshot for a stream (LAN port 1984 on the server host). */
-    fun go2rtcFrameUrl(stream: String): String {
-        val host = Uri.parse(baseUrl()).host ?: baseUrl()
-        return "http://$host:1984/api/frame.jpeg?src=${Uri.encode(stream)}"
+    /** Host used for direct LAN go2rtc access: explicit LAN address if set, else the server hostname. */
+    fun lanHost(): String {
+        val lan = settingsRepo.lanHost
+        if (lan.isNotBlank()) return lan.removePrefix("http://").removePrefix("https://").substringBefore('/').substringBefore(':')
+        return Uri.parse(baseUrl()).host ?: baseUrl()
     }
 
+    /** go2rtc HTTP API frame snapshot for a stream (LAN port 1984 on the server host). */
+    fun go2rtcFrameUrl(stream: String): String = "http://${lanHost()}:1984/api/frame.jpeg?src=${Uri.encode(stream)}"
+
     /** LAN RTSP relay URL for a go2rtc stream (port 8554 on the server host). */
-    fun rtspRelayUrl(stream: String): String {
-        val host = Uri.parse(baseUrl()).host ?: baseUrl()
-        return "rtsp://$host:8554/$stream"
-    }
+    fun rtspRelayUrl(stream: String): String = "rtsp://${lanHost()}:8554/$stream"
 
     suspend fun fetchEvents(
         cameras: Set<String>,

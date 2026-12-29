@@ -37,6 +37,7 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
     var url by remember { mutableStateOf(initial.url) }
     var username by remember { mutableStateOf(initial.username) }
     var password by remember { mutableStateOf(initial.password) }
+    var lanHost by remember { mutableStateOf(FrigateClient.settingsRepo.lanHost) }
     var status by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val loggedIn by FrigateRepository.loggedIn.collectAsState()
@@ -76,6 +77,15 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
             modifier = Modifier.fillMaxWidth(),
         )
+        OutlinedTextField(
+            value = lanHost,
+            onValueChange = { lanHost = it },
+            label = { Text(stringResource(R.string.settings_lan_host)) },
+            supportingText = { Text(stringResource(R.string.settings_lan_host_hint)) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+            modifier = Modifier.fillMaxWidth(),
+        )
         Text(
             stringResource(R.string.settings_hint),
             style = MaterialTheme.typography.bodySmall,
@@ -87,6 +97,7 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
                 busy = true
                 status = null
                 FrigateClient.settingsRepo.save(url, username, password)
+                FrigateClient.settingsRepo.lanHost = lanHost
                 scope.launch {
                     val ok = FrigateRepository.login()
                     busy = false

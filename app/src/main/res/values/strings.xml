@@ -23,6 +23,8 @@
     <string name="settings_username">Username</string>
     <string name="settings_password">Password</string>
     <string name="settings_hint">Your Frigate username and password are stored only on this device and used to sign in (POST /api/login) for a session token. A viewer account is enough.</string>
+    <string name="settings_lan_host">LAN address (optional)</string>
+    <string name="settings_lan_host_hint">Mint server LAN IP/hostname for go2rtc frame thumbnails and RTSP at home (e.g. 192.168.68.50). Leave blank to use the server hostname.</string>
     <string name="settings_save_connect">Save &amp; connect</string>
     <string name="settings_connected">Connected</string>
     <string name="settings_logout">Log out</string>

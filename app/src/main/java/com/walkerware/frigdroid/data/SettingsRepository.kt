@@ -34,6 +34,15 @@ class SettingsRepository(context: Context) {
             prefs.edit().putString(KEY_TOKEN, value).apply()
         }
 
+    /** Optional LAN IP/hostname of the Frigate server, used for go2rtc
+     *  frame snapshots (port 1984) and the RTSP relay (port 8554) when on
+     *  the home network, where the public hostname doesn't resolve locally. */
+    var lanHost: String
+        get() = prefs.getString(KEY_LAN_HOST, "").orEmpty()
+        set(value) {
+            prefs.edit().putString(KEY_LAN_HOST, value.trim()).apply()
+        }
+
     private val _customCameras = MutableStateFlow(loadCustomCameras())
     val customCameras: StateFlow<List<CustomCamera>> = _customCameras
 
@@ -101,5 +110,6 @@ class SettingsRepository(context: Context) {
         private const val KEY_TOKEN = "token"
         private const val KEY_CUSTOM_CAMERAS = "custom_cameras"
         private const val KEY_HIDDEN_LIVE = "hidden_live_sources"
+        private const val KEY_LAN_HOST = "lan_host"
     }
 }
