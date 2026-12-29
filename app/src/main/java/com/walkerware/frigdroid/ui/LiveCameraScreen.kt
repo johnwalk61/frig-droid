@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.view.LayoutInflater
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -15,6 +16,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -23,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,11 +34,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowInsetsCompat
@@ -64,6 +73,7 @@ fun LiveCameraScreen(source: LiveSource, onBack: () -> Unit) {
     var error by remember(source) { mutableStateOf<String?>(null) }
     var rtspFailed by remember(source) { mutableStateOf(false) }
     var muted by remember(source) { mutableStateOf(false) }
+    val zoom = remember(source) { ZoomState() }
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val activity = LocalContext.current as? Activity
     val title = source.displayName
@@ -154,11 +164,11 @@ fun LiveCameraScreen(source: LiveSource, onBack: () -> Unit) {
                 is LiveSource.Rtsp -> {
                     val relayStream = FrigateClient.relayStreamName(s.custom.url)
                     if (relayStream != null && !rtspFailed) {
-                        RtspPlayer(url = s.custom.url, modifier = Modifier.fillMaxSize(), muted = muted, onToggleMute = { muted = !muted }, onError = { rtspFailed = true })
+                        RtspPlayer(url = s.custom.url, modifier = Modifier.fillMaxSize(), muted = muted, onToggleMute = { muted = !muted }, videoModifier = Modifier.zoomableState(zoom), onError = { rtspFailed = true })
                     } else if (relayStream != null) {
-                        FramePollingView(stream = relayStream, modifier = Modifier.fillMaxSize())
+                        FramePollingView(stream = relayStream, modifier = Modifier.fillMaxSize().zoomableState(zoom))
                     } else {
-                        RtspPlayer(url = s.custom.url, modifier = Modifier.fillMaxSize(), muted = muted, onToggleMute = { muted = !muted })
+                        RtspPlayer(url = s.custom.url, modifier = Modifier.fillMaxSize(), muted = muted, onToggleMute = { muted = !muted }, videoModifier = Modifier.zoomableState(zoom))
                     }
                 }
                 is LiveSource.Frigate -> {
@@ -168,7 +178,7 @@ fun LiveCameraScreen(source: LiveSource, onBack: () -> Unit) {
                             bitmap = bmp.asImageBitmap(),
                             contentDescription = title,
                             contentScale = ContentScale.Fit,
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier.fillMaxSize().zoomableState(zoom),
                         )
                     } else if (error != null) {
                         Text(
@@ -254,7 +264,7 @@ private fun FramePollingView(stream: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun RtspPlayer(url: String, modifier: Modifier = Modifier, muted: Boolean = false, onToggleMute: () -> Unit = {}, onError: (() -> Unit)? = null) {
+private fun RtspPlayer(url: String, modifier: Modifier = Modifier, muted: Boolean = false, onToggleMute: () -> Unit = {}, videoModifier: Modifier = Modifier, onError: (() -> Unit)? = null) {
     val context = LocalContext.current
     var error by remember(url) { mutableStateOf<String?>(null) }
     val player = remember(url) {
@@ -283,14 +293,12 @@ private fun RtspPlayer(url: String, modifier: Modifier = Modifier, muted: Boolea
         onDispose { player.release() }
     }
     Column(modifier) {
-        Box(Modifier.weight(1f).fillMaxWidth()) {
+        Box(Modifier.weight(1f).fillMaxWidth().then(videoModifier)) {
             AndroidView(
                 factory = { ctx ->
-                    PlayerView(ctx).apply {
-                        setPlayer(player)
-                        useController = false
-                    }
+                    LayoutInflater.from(ctx).inflate(R.layout.player_texture_view, null, false) as PlayerView
                 },
+                update = { it.setPlayer(player) },
                 modifier = Modifier.fillMaxSize(),
             )
             error?.let {
@@ -319,6 +327,50 @@ private fun RtspPlayer(url: String, modifier: Modifier = Modifier, muted: Boolea
         }
     }
 }
+
+/** Pinch-zoom/pan state for the single-camera view. Scale is clamped to
+ *  1x-6x and panning is clamped so the zoomed image always covers the
+ *  viewport edges. Double-tap resets. */
+private class ZoomState {
+    var scale by mutableFloatStateOf(1f)
+    var offset by mutableStateOf(Offset.Zero)
+    var viewport by mutableStateOf(IntSize.Zero)
+
+    fun reset() {
+        scale = 1f
+        offset = Offset.Zero
+    }
+
+    fun onTransform(pan: Offset, zoom: Float) {
+        val newScale = (scale * zoom).coerceIn(1f, 6f)
+        scale = newScale
+        if (newScale <= 1f || viewport == IntSize.Zero) {
+            offset = Offset.Zero
+            return
+        }
+        val maxX = viewport.width * (newScale - 1f) / 2f
+        val maxY = viewport.height * (newScale - 1f) / 2f
+        offset = Offset(
+            (offset.x + pan.x).coerceIn(-maxX, maxX),
+            (offset.y + pan.y).coerceIn(-maxY, maxY),
+        )
+    }
+}
+
+private fun Modifier.zoomableState(state: ZoomState): Modifier = this
+    .onSizeChanged { state.viewport = it }
+    .pointerInput(state) {
+        detectTransformGestures { _, pan, zoom, _ -> state.onTransform(pan, zoom) }
+    }
+    .pointerInput(state) {
+        detectTapGestures(onDoubleTap = { state.reset() })
+    }
+    .graphicsLayer {
+        scaleX = state.scale
+        scaleY = state.scale
+        translationX = state.offset.x
+        translationY = state.offset.y
+    }
 
 private fun findMarker(bytes: ByteArray, from: Int, start: Boolean): Int {
     val m1: Byte = -1 // 0xFF
