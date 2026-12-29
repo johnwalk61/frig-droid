@@ -9,6 +9,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -44,6 +45,7 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
     val customCameras by FrigateClient.settingsRepo.customCameras.collectAsState()
     val streams by FrigateRepository.streams.collectAsState()
     val hiddenLive by FrigateClient.settingsRepo.hiddenLiveSources.collectAsState()
+    var liveColumns by remember { mutableStateOf(FrigateClient.settingsRepo.liveColumns) }
     var customName by remember { mutableStateOf("") }
     var customUrl by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
@@ -169,6 +171,29 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text(stringResource(R.string.settings_add_camera))
+        }
+        Text(
+            stringResource(R.string.settings_live_columns),
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.padding(top = 8.dp),
+        )
+        androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                selected = liveColumns == 1,
+                onClick = {
+                    liveColumns = 1
+                    FrigateClient.settingsRepo.liveColumns = 1
+                },
+                label = { Text(stringResource(R.string.live_grid_1col)) },
+            )
+            FilterChip(
+                selected = liveColumns == 2,
+                onClick = {
+                    liveColumns = 2
+                    FrigateClient.settingsRepo.liveColumns = 2
+                },
+                label = { Text(stringResource(R.string.live_grid_2col)) },
+            )
         }
         Text(
             stringResource(R.string.settings_visible_cameras),

@@ -5,6 +5,8 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.view.LayoutInflater
+import android.view.TextureView
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -19,7 +21,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -54,9 +59,12 @@ import androidx.media3.exoplayer.rtsp.RtspMediaSource
 import androidx.media3.ui.PlayerView
 import com.walkerware.frigdroid.R
 import com.walkerware.frigdroid.data.FrigateClient
+import com.walkerware.frigdroid.data.FrameRecorder
 import com.walkerware.frigdroid.data.LiveSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import okhttp3.Request
@@ -74,8 +82,12 @@ fun LiveCameraScreen(source: LiveSource, onBack: () -> Unit) {
     var rtspFailed by remember(source) { mutableStateOf(false) }
     var muted by remember(source) { mutableStateOf(false) }
     val zoom = remember(source) { ZoomState() }
+    var recording by remember(source) { mutableStateOf(false) }
+    var recElapsedSec by remember(source) { mutableIntStateOf(0) }
+    var playerTextureView by remember { mutableStateOf<TextureView?>(null) }
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val activity = LocalContext.current as? Activity
+    val context = LocalContext.current
+    val activity = context as? Activity
     val title = source.displayName
 
     DisposableEffect(isLandscape) {
@@ -145,30 +157,87 @@ fun LiveCameraScreen(source: LiveSource, onBack: () -> Unit) {
         }
     }
 
+    // Recording loop: capture the current picture every ~125 ms and encode
+    // to MP4. Leaving the screen (or tapping Stop) finalises and publishes
+    // the file to Movies/FrigDroid.
+    LaunchedEffect(recording, source) {
+        if (!recording) return@LaunchedEffect
+        val recorder = FrameRecorder(context)
+        val startedAt = System.currentTimeMillis()
+        try {
+            while (isActive) {
+                recElapsedSec = ((System.currentTimeMillis() - startedAt) / 1000).toInt()
+                val frame: Bitmap? = when (val s = source) {
+                    is LiveSource.Frigate -> bitmap
+                    is LiveSource.Rtsp -> {
+                        val relay = FrigateClient.relayStreamName(s.custom.url)
+                        if (relay != null) {
+                            fetchFrameBitmap(FrigateClient.go2rtcFrameUrl(relay))
+                        } else {
+                            playerTextureView?.let { tv -> runCatching { tv.getBitmap(854, 480) }.getOrNull() }
+                        }
+                    }
+                }
+                if (frame != null) recorder.writeFrame(frame)
+                delay(125)
+            }
+        } finally {
+            withContext(NonCancellable) {
+                val ok = recorder.stopAndPublish()
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(
+                        context,
+                        if (ok) "Recording saved to Movies/FrigDroid" else "Recording discarded",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            }
+        }
+    }
+
     Column(Modifier.fillMaxSize().background(Color.Black)) {
         if (!isLandscape) {
-            Row(Modifier.fillMaxWidth().padding(8.dp)) {
-                TextButton(onClick = onBack) {
-                    Text("‹ " + stringResource(R.string.action_back), color = Color.White)
-                }
-                Text(
-                    title,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = Color.White,
-                    modifier = Modifier.padding(top = 10.dp),
-                )
-            }
+            TopAppBar(
+                title = { Text(title) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Text("‹", color = Color.White, style = MaterialTheme.typography.headlineMedium)
+                    }
+                },
+                actions = {
+                    if (source is LiveSource.Rtsp) {
+                        TextButton(onClick = { muted = !muted }) {
+                            Text(
+                                stringResource(if (muted) R.string.action_unmute else R.string.action_mute),
+                                color = Color.White,
+                            )
+                        }
+                    }
+                    TextButton(onClick = { recording = !recording }) {
+                        Text(
+                            (if (recording) "■ " + stringResource(R.string.action_record_stop) else "● " + stringResource(R.string.action_record)),
+                            color = if (recording) Color.Red else Color.White,
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = Color.Black,
+                    titleContentColor = Color.White,
+                    actionIconContentColor = Color.White,
+                    navigationIconContentColor = Color.White,
+                ),
+            )
         }
         Box(Modifier.fillMaxSize()) {
             when (val s = source) {
                 is LiveSource.Rtsp -> {
                     val relayStream = FrigateClient.relayStreamName(s.custom.url)
                     if (relayStream != null && !rtspFailed) {
-                        RtspPlayer(url = s.custom.url, modifier = Modifier.fillMaxSize(), muted = muted, onToggleMute = { muted = !muted }, videoModifier = Modifier.zoomableState(zoom), onError = { rtspFailed = true })
+                        RtspPlayer(url = s.custom.url, modifier = Modifier.fillMaxSize(), muted = muted, onToggleMute = { muted = !muted }, videoModifier = Modifier.zoomableState(zoom), showMuteButton = false, onTextureView = { playerTextureView = it }, onError = { rtspFailed = true })
                     } else if (relayStream != null) {
                         FramePollingView(stream = relayStream, modifier = Modifier.fillMaxSize().zoomableState(zoom))
                     } else {
-                        RtspPlayer(url = s.custom.url, modifier = Modifier.fillMaxSize(), muted = muted, onToggleMute = { muted = !muted }, videoModifier = Modifier.zoomableState(zoom))
+                        RtspPlayer(url = s.custom.url, modifier = Modifier.fillMaxSize(), muted = muted, onToggleMute = { muted = !muted }, videoModifier = Modifier.zoomableState(zoom), showMuteButton = false, onTextureView = { playerTextureView = it })
                     }
                 }
                 is LiveSource.Frigate -> {
@@ -197,6 +266,18 @@ fun LiveCameraScreen(source: LiveSource, onBack: () -> Unit) {
                     }
                 }
             }
+            if (recording) {
+                Text(
+                    "● REC " + formatElapsed(recElapsedSec),
+                    color = Color.Red,
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(12.dp)
+                        .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                )
+            }
             if (isLandscape) {
                 Row(
                     Modifier
@@ -207,18 +288,25 @@ fun LiveCameraScreen(source: LiveSource, onBack: () -> Unit) {
                         Text("‹ " + stringResource(R.string.action_back), color = Color.White)
                     }
                 }
-                if (source is LiveSource.Rtsp) {
-                    TextButton(
-                        onClick = { muted = !muted },
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(10.dp)
-                            .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(10.dp)),
-                    ) {
+                Row(
+                    Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(10.dp)
+                        .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(10.dp)),
+                ) {
+                    TextButton(onClick = { recording = !recording }) {
                         Text(
-                            stringResource(if (muted) R.string.action_unmute else R.string.action_mute),
-                            color = Color.White,
+                            (if (recording) "■ " + stringResource(R.string.action_record_stop) else "● " + stringResource(R.string.action_record)),
+                            color = if (recording) Color.Red else Color.White,
                         )
+                    }
+                    if (source is LiveSource.Rtsp) {
+                        TextButton(onClick = { muted = !muted }) {
+                            Text(
+                                stringResource(if (muted) R.string.action_unmute else R.string.action_mute),
+                                color = Color.White,
+                            )
+                        }
                     }
                 }
                 Text(
@@ -264,7 +352,7 @@ private fun FramePollingView(stream: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun RtspPlayer(url: String, modifier: Modifier = Modifier, muted: Boolean = false, onToggleMute: () -> Unit = {}, videoModifier: Modifier = Modifier, onError: (() -> Unit)? = null) {
+private fun RtspPlayer(url: String, modifier: Modifier = Modifier, muted: Boolean = false, onToggleMute: () -> Unit = {}, videoModifier: Modifier = Modifier, showMuteButton: Boolean = true, onTextureView: (TextureView?) -> Unit = {}, onError: (() -> Unit)? = null) {
     val context = LocalContext.current
     var error by remember(url) { mutableStateOf<String?>(null) }
     val player = remember(url) {
@@ -298,7 +386,10 @@ private fun RtspPlayer(url: String, modifier: Modifier = Modifier, muted: Boolea
                 factory = { ctx ->
                     LayoutInflater.from(ctx).inflate(R.layout.player_texture_view, null, false) as PlayerView
                 },
-                update = { it.setPlayer(player) },
+                update = { pv ->
+                    pv.setPlayer(player)
+                    onTextureView(pv.videoSurfaceView as? TextureView)
+                },
                 modifier = Modifier.fillMaxSize(),
             )
             error?.let {
@@ -314,15 +405,17 @@ private fun RtspPlayer(url: String, modifier: Modifier = Modifier, muted: Boolea
                 )
             }
         }
-        Row(
-            Modifier.fillMaxWidth().background(Color.Black).padding(end = 6.dp),
-            horizontalArrangement = Arrangement.End,
-        ) {
-            TextButton(onClick = onToggleMute) {
-                Text(
-                    stringResource(if (muted) R.string.action_unmute else R.string.action_mute),
-                    color = Color.White,
-                )
+        if (showMuteButton) {
+            Row(
+                Modifier.fillMaxWidth().background(Color.Black).padding(end = 6.dp),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                TextButton(onClick = onToggleMute) {
+                    Text(
+                        stringResource(if (muted) R.string.action_unmute else R.string.action_mute),
+                        color = Color.White,
+                    )
+                }
             }
         }
     }
@@ -371,6 +464,18 @@ private fun Modifier.zoomableState(state: ZoomState): Modifier = this
         translationX = state.offset.x
         translationY = state.offset.y
     }
+
+private suspend fun fetchFrameBitmap(url: String): Bitmap? = withContext(Dispatchers.IO) {
+    runCatching {
+        val request = Request.Builder().url(url).get().build()
+        FrigateClient.okHttp.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) null
+            else response.body?.bytes()?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+        }
+    }.getOrNull()
+}
+
+private fun formatElapsed(totalSec: Int): String = "%d:%02d".format(totalSec / 60, totalSec % 60)
 
 private fun findMarker(bytes: ByteArray, from: Int, start: Boolean): Int {
     val m1: Byte = -1 // 0xFF

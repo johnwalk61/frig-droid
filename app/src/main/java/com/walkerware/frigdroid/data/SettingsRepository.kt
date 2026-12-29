@@ -43,6 +43,13 @@ class SettingsRepository(context: Context) {
             prefs.edit().putString(KEY_LAN_HOST, value.trim()).apply()
         }
 
+    /** Live-grid column count (1 or 2), local only. */
+    var liveColumns: Int
+        get() = prefs.getInt(KEY_LIVE_COLUMNS, 2).coerceIn(1, 2)
+        set(value) {
+            prefs.edit().putInt(KEY_LIVE_COLUMNS, value.coerceIn(1, 2)).apply()
+        }
+
     private val _customCameras = MutableStateFlow(loadCustomCameras())
     val customCameras: StateFlow<List<CustomCamera>> = _customCameras
 
@@ -111,5 +118,6 @@ class SettingsRepository(context: Context) {
         private const val KEY_CUSTOM_CAMERAS = "custom_cameras"
         private const val KEY_HIDDEN_LIVE = "hidden_live_sources"
         private const val KEY_LAN_HOST = "lan_host"
+        private const val KEY_LIVE_COLUMNS = "live_columns"
     }
 }
