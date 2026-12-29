@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -61,6 +62,7 @@ fun LiveCameraScreen(source: LiveSource, onBack: () -> Unit) {
     var bitmap by remember(source) { mutableStateOf<Bitmap?>(null) }
     var error by remember(source) { mutableStateOf<String?>(null) }
     var rtspFailed by remember(source) { mutableStateOf(false) }
+    var muted by remember(source) { mutableStateOf(false) }
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val activity = LocalContext.current as? Activity
     val title = source.displayName
@@ -144,6 +146,15 @@ fun LiveCameraScreen(source: LiveSource, onBack: () -> Unit) {
                     color = Color.White,
                     modifier = Modifier.padding(top = 10.dp),
                 )
+                Spacer(Modifier.weight(1f))
+                if (source is LiveSource.Rtsp) {
+                    TextButton(onClick = { muted = !muted }) {
+                        Text(
+                            stringResource(if (muted) R.string.action_unmute else R.string.action_mute),
+                            color = Color.White,
+                        )
+                    }
+                }
             }
         }
         Box(Modifier.fillMaxSize()) {
@@ -151,11 +162,11 @@ fun LiveCameraScreen(source: LiveSource, onBack: () -> Unit) {
                 is LiveSource.Rtsp -> {
                     val relayStream = FrigateClient.relayStreamName(s.custom.url)
                     if (relayStream != null && !rtspFailed) {
-                        RtspPlayer(url = s.custom.url, modifier = Modifier.fillMaxSize(), onError = { rtspFailed = true })
+                        RtspPlayer(url = s.custom.url, modifier = Modifier.fillMaxSize(), muted = muted, onError = { rtspFailed = true })
                     } else if (relayStream != null) {
                         FramePollingView(stream = relayStream, modifier = Modifier.fillMaxSize())
                     } else {
-                        RtspPlayer(url = s.custom.url, modifier = Modifier.fillMaxSize())
+                        RtspPlayer(url = s.custom.url, modifier = Modifier.fillMaxSize(), muted = muted)
                     }
                 }
                 is LiveSource.Frigate -> {
@@ -185,13 +196,22 @@ fun LiveCameraScreen(source: LiveSource, onBack: () -> Unit) {
                 }
             }
             if (isLandscape) {
-                TextButton(
-                    onClick = onBack,
-                    modifier = Modifier
+                Row(
+                    Modifier
                         .padding(10.dp)
                         .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(10.dp)),
                 ) {
-                    Text("‹ " + stringResource(R.string.action_back), color = Color.White)
+                    TextButton(onClick = onBack) {
+                        Text("‹ " + stringResource(R.string.action_back), color = Color.White)
+                    }
+                    if (source is LiveSource.Rtsp) {
+                        TextButton(onClick = { muted = !muted }) {
+                            Text(
+                                stringResource(if (muted) R.string.action_unmute else R.string.action_mute),
+                                color = Color.White,
+                            )
+                        }
+                    }
                 }
                 Text(
                     title,
@@ -236,7 +256,7 @@ private fun FramePollingView(stream: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun RtspPlayer(url: String, modifier: Modifier = Modifier, onError: (() -> Unit)? = null) {
+private fun RtspPlayer(url: String, modifier: Modifier = Modifier, muted: Boolean = false, onError: (() -> Unit)? = null) {
     val context = LocalContext.current
     var error by remember(url) { mutableStateOf<String?>(null) }
     val player = remember(url) {
@@ -257,6 +277,9 @@ private fun RtspPlayer(url: String, modifier: Modifier = Modifier, onError: (() 
                 }
             })
         }
+    }
+    LaunchedEffect(muted) {
+        player.volume = if (muted) 0f else 1f
     }
     DisposableEffect(url) {
         onDispose { player.release() }

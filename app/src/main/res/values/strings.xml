@@ -34,6 +34,8 @@
     <string name="settings_custom_url">RTSP URL (rtsp://…)</string>
     <string name="settings_add_camera">Add camera</string>
     <string name="action_remove">Remove</string>
+    <string name="action_mute">Mute</string>
+    <string name="action_unmute">Unmute</string>
     <string name="rtsp_badge">RTSP</string>
     <string name="settings_visible_cameras">Cameras shown in Live</string>
     <string name="settings_visible_cameras_hint">New cameras and streams are picked up automatically. Turn one off to hide it from the Live grid.</string>

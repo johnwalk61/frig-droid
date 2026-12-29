@@ -15,7 +15,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -104,16 +108,28 @@ private fun ClipPlayer(event: EventItem) {
             playWhenReady = true
         }
     }
+    var muted by remember(event.id) { mutableStateOf(false) }
+    LaunchedEffect(muted) {
+        player.volume = if (muted) 0f else 1f
+    }
     DisposableEffect(event.id) {
         onDispose { player.release() }
     }
-    AndroidView(
-        factory = { ctx: Context ->
-            PlayerView(ctx).apply {
-                setPlayer(player)
-                useController = true
+    Column {
+        AndroidView(
+            factory = { ctx: Context ->
+                PlayerView(ctx).apply {
+                    setPlayer(player)
+                    useController = true
+                }
+            },
+            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).padding(horizontal = 12.dp, vertical = 8.dp),
+        )
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+            androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+            TextButton(onClick = { muted = !muted }) {
+                Text(stringResource(if (muted) R.string.action_unmute else R.string.action_mute))
             }
-        },
-        modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).padding(horizontal = 12.dp, vertical = 8.dp),
-    )
+        }
+    }
 }
