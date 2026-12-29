@@ -268,6 +268,7 @@ private fun RecordingPlayer(url: String, onEnded: () -> Unit = {}) {
                     useController = true
                 }
             },
+            update = { it.setPlayer(player) },
             modifier = Modifier.fillMaxSize(),
         )
         if (buffering) {

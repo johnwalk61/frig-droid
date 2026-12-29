@@ -165,6 +165,7 @@ private fun ClipPlayer(event: EventItem) {
                     useController = true
                 }
             },
+            update = { it.setPlayer(player) },
             modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).padding(horizontal = 12.dp, vertical = 8.dp),
         )
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
