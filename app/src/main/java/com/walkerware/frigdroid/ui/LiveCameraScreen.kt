@@ -1,0 +1,231 @@
+package com.walkerware.frigdroid.ui
+
+import android.app.Activity
+import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.media3.common.MediaItem
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.rtsp.RtspMediaSource
+import androidx.media3.ui.PlayerView
+import com.walkerware.frigdroid.R
+import com.walkerware.frigdroid.data.FrigateClient
+import com.walkerware.frigdroid.data.LiveSource
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
+import okhttp3.Request
+import java.io.ByteArrayOutputStream
+
+/** Fullscreen live view. Frigate cameras use the MJPEG feed
+ *  (/api/<camera>?fps=15&height=720) decoded frame by frame; user-added
+ *  RTSP cameras play through ExoPlayer. In landscape the app bar and
+ *  system bars hide for true fullscreen viewing. */
+@Composable
+fun LiveCameraScreen(source: LiveSource, onBack: () -> Unit) {
+    BackHandler { onBack() }
+    var bitmap by remember(source) { mutableStateOf<Bitmap?>(null) }
+    var error by remember(source) { mutableStateOf<String?>(null) }
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val activity = LocalContext.current as? Activity
+    val title = source.displayName
+
+    DisposableEffect(isLandscape) {
+        val controller = activity?.window?.let { WindowInsetsControllerCompat(it, it.decorView) }
+        if (isLandscape) {
+            controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller?.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            controller?.show(WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose { controller?.show(WindowInsetsCompat.Type.systemBars()) }
+    }
+
+    if (source is LiveSource.Frigate) {
+        val camera = source.camera
+        LaunchedEffect(camera) {
+            withContext(Dispatchers.IO) {
+                try {
+                    val request = Request.Builder().url(FrigateClient.mjpegUrl(camera)).get().build()
+                    FrigateClient.okHttp.newCall(request).execute().use { response ->
+                        if (!response.isSuccessful) {
+                            withContext(Dispatchers.Main) { error = "HTTP ${response.code}" }
+                            return@withContext
+                        }
+                        val sourceStream = response.body?.source() ?: return@withContext
+                        val acc = ByteArrayOutputStream()
+                        val chunk = ByteArray(16 * 1024)
+                        while (isActive) {
+                            val read = sourceStream.read(chunk)
+                            if (read == -1) break
+                            acc.write(chunk, 0, read)
+                            var bytes = acc.toByteArray()
+                            while (true) {
+                                val soi = findMarker(bytes, 0, true)
+                                if (soi < 0) {
+                                    if (bytes.size > 1) {
+                                        acc.reset()
+                                        acc.write(bytes, bytes.size - 1, 1)
+                                    }
+                                    break
+                                }
+                                val eoi = findMarker(bytes, soi + 2, false)
+                                if (eoi < 0) {
+                                    if (soi > 0) {
+                                        acc.reset()
+                                        acc.write(bytes, soi, bytes.size - soi)
+                                    }
+                                    break
+                                }
+                                val bmp = BitmapFactory.decodeByteArray(bytes, soi, eoi + 2 - soi)
+                                val rest = bytes.copyOfRange(eoi + 2, bytes.size)
+                                acc.reset()
+                                acc.write(rest)
+                                if (bmp != null) {
+                                    withContext(Dispatchers.Main) { bitmap = bmp }
+                                }
+                                bytes = acc.toByteArray()
+                            }
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    withContext(Dispatchers.Main) { error = e.message ?: "Stream failed" }
+                }
+            }
+        }
+    }
+
+    Column(Modifier.fillMaxSize().background(Color.Black)) {
+        if (!isLandscape) {
+            Row(Modifier.fillMaxWidth().padding(8.dp)) {
+                TextButton(onClick = onBack) {
+                    Text("‹ " + stringResource(R.string.action_back), color = Color.White)
+                }
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = Color.White,
+                    modifier = Modifier.padding(top = 10.dp),
+                )
+            }
+        }
+        Box(Modifier.fillMaxSize()) {
+            when (val s = source) {
+                is LiveSource.Rtsp -> RtspPlayer(url = s.custom.url, modifier = Modifier.fillMaxSize())
+                is LiveSource.Frigate -> {
+                    val bmp = bitmap
+                    if (bmp != null) {
+                        Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = title,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else if (error != null) {
+                        Text(
+                            error!!,
+                            color = Color.White,
+                            style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier.padding(24.dp),
+                        )
+                    } else {
+                        Text(
+                            stringResource(R.string.live_connecting),
+                            color = Color.White,
+                            style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier.padding(24.dp),
+                        )
+                    }
+                }
+            }
+            if (isLandscape) {
+                TextButton(
+                    onClick = onBack,
+                    modifier = Modifier
+                        .padding(10.dp)
+                        .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(10.dp)),
+                ) {
+                    Text("‹ " + stringResource(R.string.action_back), color = Color.White)
+                }
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Color.White,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(14.dp)
+                        .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RtspPlayer(url: String, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val player = remember(url) {
+        ExoPlayer.Builder(context).build().apply {
+            setMediaSource(RtspMediaSource.Factory().createMediaSource(MediaItem.fromUri(url)))
+            prepare()
+            playWhenReady = true
+        }
+    }
+    DisposableEffect(url) {
+        onDispose { player.release() }
+    }
+    AndroidView(
+        factory = { ctx ->
+            PlayerView(ctx).apply {
+                setPlayer(player)
+                useController = false
+            }
+        },
+        modifier = modifier,
+    )
+}
+
+private fun findMarker(bytes: ByteArray, from: Int, start: Boolean): Int {
+    val m1: Byte = -1 // 0xFF
+    val m2: Byte = if (start) -40 else -39 // 0xD8 SOI, 0xD9 EOI (signed bytes)
+    for (i in from until bytes.size - 1) {
+        if (bytes[i] == m1 && bytes[i + 1] == m2) return i
+    }
+    return -1
+}

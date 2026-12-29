@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">FrigDroid</string>
+    <string name="tab_live">Live</string>
+    <string name="tab_events">Events</string>
+    <string name="tab_settings">Settings</string>
+    <string name="action_open_settings">Open settings</string>
+    <string name="action_retry">Retry</string>
+    <string name="action_back">Back</string>
+    <string name="live_no_cameras">No enabled cameras found. Check your Frigate server in Settings.</string>
+    <string name="live_not_connected">Not connected. Add your Frigate server in Settings.</string>
+    <string name="live_connecting">Connecting…</string>
+    <string name="events_not_connected">Not connected. Add your Frigate server in Settings.</string>
+    <string name="events_empty">No events match</string>
+    <string name="filter_all_cameras">All cameras</string>
+    <string name="filter_all_objects">All objects</string>
+    <string name="event_camera">Camera</string>
+    <string name="event_object">Object</string>
+    <string name="event_score">Score</string>
+    <string name="event_started">Started</string>
+    <string name="event_duration">Duration</string>
+    <string name="settings_server_url">Server URL</string>
+    <string name="settings_username">Username</string>
+    <string name="settings_password">Password</string>
+    <string name="settings_hint">Your Frigate username and password are stored only on this device and used to sign in (POST /api/login) for a session token. A viewer account is enough.</string>
+    <string name="settings_save_connect">Save &amp; connect</string>
+    <string name="settings_connected">Connected</string>
+    <string name="settings_logout">Log out</string>
+    <string name="settings_custom_cameras">Additional RTSP cameras</string>
+    <string name="settings_custom_cameras_hint">Direct RTSP streams shown alongside your Frigate cameras in Live. Stored only on this device.</string>
+    <string name="settings_custom_name">Camera name</string>
+    <string name="settings_custom_url">RTSP URL (rtsp://…)</string>
+    <string name="settings_add_camera">Add camera</string>
+    <string name="action_remove">Remove</string>
+    <string name="rtsp_badge">RTSP</string>
+    <string name="settings_visible_cameras">Cameras shown in Live</string>
+    <string name="settings_visible_cameras_hint">New cameras and streams are picked up automatically. Turn one off to hide it from the Live grid.</string>
+</resources>

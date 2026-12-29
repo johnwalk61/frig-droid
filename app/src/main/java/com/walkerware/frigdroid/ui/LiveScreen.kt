@@ -1,0 +1,181 @@
+package com.walkerware.frigdroid.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import coil.request.CachePolicy
+import coil.request.ImageRequest
+import com.walkerware.frigdroid.R
+import com.walkerware.frigdroid.data.CustomCamera
+import com.walkerware.frigdroid.data.FrigateClient
+import com.walkerware.frigdroid.data.FrigateRepository
+import kotlinx.coroutines.delay
+
+@Composable
+fun LiveScreen(onOpenCamera: (com.walkerware.frigdroid.data.LiveSource) -> Unit, onOpenSettings: () -> Unit, modifier: Modifier = Modifier) {
+    val cameras by FrigateRepository.cameras.collectAsState()
+    val streams by FrigateRepository.streams.collectAsState()
+    val customCameras by com.walkerware.frigdroid.data.FrigateClient.settingsRepo.customCameras.collectAsState()
+    // Live entries are go2rtc streams (all of them, enabled or not); streams
+    // belonging to a Frigate camera show its latest frame, go2rtc-only
+    // streams show an RTSP relay card. Fall back to camera names.
+    val hiddenLive by FrigateClient.settingsRepo.hiddenLiveSources.collectAsState()
+    val entryNames = streams.ifEmpty { cameras }.filterNot { it in hiddenLive }
+    val cameraFor: (String) -> String? = { stream ->
+        cameras.firstOrNull { stream == it || stream.startsWith("$it" + "_") }
+    }
+    val loggedIn by FrigateRepository.loggedIn.collectAsState()
+    var tick by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(Unit) {
+        FrigateRepository.refreshCameras()
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(5000)
+            tick++
+        }
+    }
+
+    Column(modifier.fillMaxSize().padding(horizontal = 12.dp)) {
+        Text(
+            text = stringResource(R.string.tab_live),
+            style = MaterialTheme.typography.headlineMedium,
+            modifier = Modifier.padding(top = 16.dp, bottom = 8.dp),
+        )
+        if (entryNames.isEmpty() && customCameras.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = if (loggedIn) stringResource(R.string.live_no_cameras) else stringResource(R.string.live_not_connected),
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                    Button(onClick = onOpenSettings) { Text(stringResource(R.string.action_open_settings)) }
+                }
+            }
+        } else {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(2),
+                contentPadding = PaddingValues(bottom = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                items(entryNames, key = { it }) { stream ->
+                    val camera = cameraFor(stream)
+                    val camEnabled = camera?.let { FrigateRepository.cameraEnabled.value[it] } ?: true
+                    var useFrame by remember(stream) { mutableStateOf(camera == null || !camEnabled) }
+                    var frameFailed by remember(stream) { mutableStateOf(false) }
+                    Card(onClick = {
+                        if (camera != null && camEnabled) {
+                            onOpenCamera(com.walkerware.frigdroid.data.LiveSource.Frigate(camera))
+                        } else {
+                            onOpenCamera(
+                                com.walkerware.frigdroid.data.LiveSource.Rtsp(
+                                    CustomCamera(stream, FrigateClient.rtspRelayUrl(stream))
+                                )
+                            )
+                        }
+                    }) {
+                        Box {
+                            if (!frameFailed) {
+                                val thumbUrl = if (useFrame) {
+                                    FrigateClient.go2rtcFrameUrl(stream) + "?t=" + tick
+                                } else {
+                                    FrigateClient.latestUrl(camera!!) + "?t=" + tick
+                                }
+                                val request = ImageRequest.Builder(LocalContext.current)
+                                    .data(thumbUrl)
+                                    .crossfade(true)
+                                    .diskCachePolicy(CachePolicy.DISABLED)
+                                    .memoryCachePolicy(CachePolicy.ENABLED)
+                                    .build()
+                                AsyncImage(
+                                    model = request,
+                                    contentDescription = stream,
+                                    contentScale = ContentScale.Crop,
+                                    onError = {
+                                        if (useFrame) frameFailed = true else useFrame = true
+                                    },
+                                    modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)),
+                                )
+                            } else {
+                                Box(
+                                    Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(MaterialTheme.colorScheme.surfaceVariant),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text("▶", style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.secondary)
+                                        Text(
+                                            stringResource(R.string.rtsp_badge),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+                            Box(
+                                Modifier
+                                    .align(Alignment.BottomStart)
+                                    .padding(6.dp)
+                                    .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
+                                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                            ) {
+                                Text(stream, style = MaterialTheme.typography.labelLarge, color = Color.White)
+                            }
+                        }
+                    }
+                }
+                items(customCameras, key = { "rtsp:" + it.name }) { cam ->
+                    Card(onClick = { onOpenCamera(com.walkerware.frigdroid.data.LiveSource.Rtsp(cam)) }) {
+                        Box(
+                            Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(MaterialTheme.colorScheme.surfaceVariant),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text("▶", style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.secondary)
+                                Text(cam.name, style = MaterialTheme.typography.labelLarge)
+                                Text(
+                                    stringResource(R.string.rtsp_badge),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
