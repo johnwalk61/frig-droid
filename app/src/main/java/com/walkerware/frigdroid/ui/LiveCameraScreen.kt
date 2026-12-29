@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -59,6 +60,7 @@ fun LiveCameraScreen(source: LiveSource, onBack: () -> Unit) {
     BackHandler { onBack() }
     var bitmap by remember(source) { mutableStateOf<Bitmap?>(null) }
     var error by remember(source) { mutableStateOf<String?>(null) }
+    var rtspFailed by remember(source) { mutableStateOf(false) }
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val activity = LocalContext.current as? Activity
     val title = source.displayName
@@ -146,7 +148,16 @@ fun LiveCameraScreen(source: LiveSource, onBack: () -> Unit) {
         }
         Box(Modifier.fillMaxSize()) {
             when (val s = source) {
-                is LiveSource.Rtsp -> RtspPlayer(url = s.custom.url, modifier = Modifier.fillMaxSize())
+                is LiveSource.Rtsp -> {
+                    val relayStream = FrigateClient.relayStreamName(s.custom.url)
+                    if (relayStream != null && !rtspFailed) {
+                        RtspPlayer(url = s.custom.url, modifier = Modifier.fillMaxSize(), onError = { rtspFailed = true })
+                    } else if (relayStream != null) {
+                        FramePollingView(stream = relayStream, modifier = Modifier.fillMaxSize())
+                    } else {
+                        RtspPlayer(url = s.custom.url, modifier = Modifier.fillMaxSize())
+                    }
+                }
                 is LiveSource.Frigate -> {
                     val bmp = bitmap
                     if (bmp != null) {
@@ -197,18 +208,52 @@ fun LiveCameraScreen(source: LiveSource, onBack: () -> Unit) {
     }
 }
 
+/** Fullscreen slideshow from the go2rtc frame endpoint (~1.4 fps over LAN).
+ *  Used for go2rtc relay streams, whose RTSP transport ExoPlayer can't always
+ *  negotiate through Docker-published ports (UDP RTP media isn't mapped). */
 @Composable
-private fun RtspPlayer(url: String, modifier: Modifier = Modifier) {
+private fun FramePollingView(stream: String, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    var tick by remember(stream) { mutableIntStateOf(0) }
+    LaunchedEffect(stream) {
+        while (true) {
+            kotlinx.coroutines.delay(700)
+            tick++
+        }
+    }
+    val request = coil.request.ImageRequest.Builder(context)
+        .data(FrigateClient.go2rtcFrameUrl(stream) + "&t=" + tick)
+        .diskCachePolicy(coil.request.CachePolicy.DISABLED)
+        .memoryCachePolicy(coil.request.CachePolicy.DISABLED)
+        .crossfade(false)
+        .build()
+    coil.compose.AsyncImage(
+        model = request,
+        contentDescription = stream,
+        contentScale = ContentScale.Fit,
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun RtspPlayer(url: String, modifier: Modifier = Modifier, onError: (() -> Unit)? = null) {
     val context = LocalContext.current
     var error by remember(url) { mutableStateOf<String?>(null) }
     val player = remember(url) {
         ExoPlayer.Builder(context).build().apply {
-            setMediaSource(RtspMediaSource.Factory().createMediaSource(MediaItem.fromUri(url)))
+            // Force RTP-over-TCP: UDP media ports aren't published through
+            // Docker/Tailscale, but the RTSP relay control port (8554) is.
+            setMediaSource(
+                RtspMediaSource.Factory()
+                    .setForceUseRtpTcp(true)
+                    .createMediaSource(MediaItem.fromUri(url))
+            )
             prepare()
             playWhenReady = true
             addListener(object : androidx.media3.common.Player.Listener {
                 override fun onPlayerError(e: androidx.media3.common.PlaybackException) {
                     error = e.message
+                    onError?.invoke()
                 }
             })
         }

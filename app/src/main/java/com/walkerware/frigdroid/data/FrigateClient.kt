@@ -197,6 +197,13 @@ object FrigateClient {
     /** LAN RTSP relay URL for a go2rtc stream (port 8554 on the server host). */
     fun rtspRelayUrl(stream: String): String = "rtsp://${lanHost()}:8554/$stream"
 
+    /** Stream name if [url] is a go2rtc relay URL on this server's LAN host, else null. */
+    fun relayStreamName(url: String): String? {
+        val prefix = "rtsp://${lanHost()}:8554/"
+        if (!url.startsWith(prefix)) return null
+        return url.removePrefix(prefix).trim('/').substringBefore('/').takeIf { it.isNotEmpty() }
+    }
+
     suspend fun fetchEvents(
         cameras: Set<String>,
         labels: Set<String>,
