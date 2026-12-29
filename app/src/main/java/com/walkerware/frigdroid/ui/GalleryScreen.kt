@@ -1,6 +1,7 @@
 package com.walkerware.frigdroid.ui
 
 import android.content.Context
+import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -67,6 +68,28 @@ fun GalleryScreen(onBack: () -> Unit) {
     var selected by remember { mutableStateOf<GalleryItem?>(null) }
     val scope = rememberCoroutineScope()
 
+    fun shareItem(item: GalleryItem) {
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = if (item.isVideo) "video/mp4" else "image/jpeg"
+            putExtra(Intent.EXTRA_STREAM, item.uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(intent, null))
+    }
+
+    fun deleteItem(item: GalleryItem) {
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) { MediaGallery.delete(context, item) }
+            if (ok) {
+                items = items.filterNot { it.uri == item.uri }
+                if (selected?.uri == item.uri) selected = null
+                Toast.makeText(context, "Deleted", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(context, "Delete failed", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
     LaunchedEffect(Unit) {
         items = withContext(Dispatchers.IO) { MediaGallery.load(context) }
         loading = false
@@ -93,14 +116,27 @@ fun GalleryScreen(onBack: () -> Unit) {
         val sel = selected
         if (sel != null) {
             if (sel.isVideo) {
-                GalleryVideoPlayer(sel)
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    GalleryVideoPlayer(sel)
+                }
             } else {
                 AsyncImage(
                     model = sel.uri,
                     contentDescription = sel.name,
                     contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
                 )
+            }
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                TextButton(onClick = { shareItem(sel) }) {
+                    Text(stringResource(R.string.action_share), color = Color.White)
+                }
+                TextButton(onClick = { deleteItem(sel) }) {
+                    Text(stringResource(R.string.gallery_delete), color = MaterialTheme.colorScheme.error)
+                }
             }
             return@Column
         }
@@ -161,17 +197,10 @@ fun GalleryScreen(onBack: () -> Unit) {
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
-                                TextButton(onClick = {
-                                    scope.launch {
-                                        val ok = withContext(Dispatchers.IO) { MediaGallery.delete(context, item) }
-                                        if (ok) {
-                                            items = items.filterNot { it.uri == item.uri }
-                                            Toast.makeText(context, "Deleted", Toast.LENGTH_SHORT).show()
-                                        } else {
-                                            Toast.makeText(context, "Delete failed", Toast.LENGTH_SHORT).show()
-                                        }
-                                    }
-                                }) {
+                                TextButton(onClick = { shareItem(item) }) {
+                                    Text(stringResource(R.string.action_share))
+                                }
+                                TextButton(onClick = { deleteItem(item) }) {
                                     Text(stringResource(R.string.gallery_delete), color = MaterialTheme.colorScheme.error)
                                 }
                             }

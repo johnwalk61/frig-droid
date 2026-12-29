@@ -1,6 +1,7 @@
 package com.walkerware.frigdroid.data
 
 import android.content.ContentUris
+import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
 import android.os.Build
@@ -23,6 +24,30 @@ object MediaGallery {
     fun load(context: Context): List<GalleryItem> {
         return if (Build.VERSION.SDK_INT >= 29) loadViaMediaStore(context)
         else loadViaFiles(context)
+    }
+
+    /** Publishes an exported MP4 file into Movies/FrigDroid. */
+    fun publishVideo(context: Context, src: File, displayName: String): Boolean = try {
+        if (Build.VERSION.SDK_INT >= 29) {
+            val values = ContentValues().apply {
+                put(MediaStore.Video.Media.DISPLAY_NAME, displayName)
+                put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/FrigDroid")
+            }
+            val uri = context.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values) ?: return false
+            context.contentResolver.openOutputStream(uri)?.use { out ->
+                src.inputStream().use { input -> input.copyTo(out) }
+            } ?: return false
+            src.delete()
+            true
+        } else {
+            val dir = context.getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: context.cacheDir
+            src.copyTo(File(dir, displayName), overwrite = true)
+            src.delete()
+            true
+        }
+    } catch (e: Exception) {
+        false
     }
 
     fun delete(context: Context, item: GalleryItem): Boolean = runCatching {

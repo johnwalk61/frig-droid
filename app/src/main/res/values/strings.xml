@@ -17,6 +17,7 @@
     <string name="filter_time_24h">Last 24 hours</string>
     <string name="filter_time_week">Last week</string>
     <string name="action_history">History</string>
+    <string name="action_download">Download</string>
     <string name="action_quad_view">Quad</string>
     <string name="recordings_empty">No recordings in the last 24 hours</string>
     <string name="recordings_title">%1$s recordings</string>
@@ -57,6 +58,7 @@
     <string name="action_talk">Talk</string>
     <string name="action_talking">Talking</string>
     <string name="action_share_recording">Share recording</string>
+    <string name="action_share">Share</string>
     <string name="action_record">Record</string>
     <string name="action_record_stop">Stop</string>
     <string name="rtsp_badge">RTSP</string>
