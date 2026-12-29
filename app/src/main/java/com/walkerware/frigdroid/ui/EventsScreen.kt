@@ -21,6 +21,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -68,6 +69,8 @@ fun EventsScreen(onOpenEvent: (Int, List<EventItem>) -> Unit, onOpenSettings: ()
     var loading by remember { mutableStateOf(false) }
     var endReached by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var timeFilter by remember { mutableIntStateOf(0) } // 0 = all, 1 = 24h, 2 = week
+    var searchQuery by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     val gridState = rememberLazyGridState()
 
@@ -80,7 +83,13 @@ fun EventsScreen(onOpenEvent: (Int, List<EventItem>) -> Unit, onOpenSettings: ()
         loading = true
         scope.launch {
             try {
-                val page = FrigateClient.fetchEvents(cameraFilter, labelFilter, if (reset) 0 else offset)
+                val nowSec = System.currentTimeMillis() / 1000.0
+                val after = when (timeFilter) {
+                    1 -> nowSec - 24 * 3600
+                    2 -> nowSec - 7 * 24 * 3600
+                    else -> null
+                }
+                val page = FrigateClient.fetchEvents(cameraFilter, labelFilter, if (reset) 0 else offset, afterEpochSec = after)
                 if (reset) {
                     events = page
                     offset = page.size
@@ -98,7 +107,7 @@ fun EventsScreen(onOpenEvent: (Int, List<EventItem>) -> Unit, onOpenSettings: ()
         }
     }
 
-    LaunchedEffect(cameraFilter, labelFilter) {
+    LaunchedEffect(cameraFilter, labelFilter, timeFilter) {
         endReached = false
         load(true)
     }
@@ -112,6 +121,15 @@ fun EventsScreen(onOpenEvent: (Int, List<EventItem>) -> Unit, onOpenSettings: ()
     }
     LaunchedEffect(nearEnd) {
         if (nearEnd) load(false)
+    }
+
+    val visibleEvents = remember(events, searchQuery) {
+        val q = searchQuery.trim().lowercase()
+        if (q.isEmpty()) events
+        else events.filter {
+            it.camera.lowercase().contains(q) || it.label.lowercase().contains(q) ||
+                it.subLabel.lowercase().contains(q) || it.id.lowercase().contains(q)
+        }
     }
 
     val labelOptions = remember(events) {
@@ -165,6 +183,36 @@ fun EventsScreen(onOpenEvent: (Int, List<EventItem>) -> Unit, onOpenSettings: ()
                 )
             }
         }
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = { searchQuery = it },
+            label = { Text(stringResource(R.string.events_search)) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+        )
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 8.dp)) {
+            item {
+                FilterChip(
+                    selected = timeFilter == 0,
+                    onClick = { timeFilter = 0 },
+                    label = { Text(stringResource(R.string.filter_time_all)) },
+                )
+            }
+            item {
+                FilterChip(
+                    selected = timeFilter == 1,
+                    onClick = { timeFilter = 1 },
+                    label = { Text(stringResource(R.string.filter_time_24h)) },
+                )
+            }
+            item {
+                FilterChip(
+                    selected = timeFilter == 2,
+                    onClick = { timeFilter = 2 },
+                    label = { Text(stringResource(R.string.filter_time_week)) },
+                )
+            }
+        }
         when {
             error != null && events.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -175,7 +223,7 @@ fun EventsScreen(onOpenEvent: (Int, List<EventItem>) -> Unit, onOpenSettings: ()
             events.isEmpty() && loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
             }
-            events.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            visibleEvents.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(stringResource(R.string.events_empty), style = MaterialTheme.typography.bodyLarge)
             }
             else -> LazyVerticalGrid(
@@ -186,8 +234,8 @@ fun EventsScreen(onOpenEvent: (Int, List<EventItem>) -> Unit, onOpenSettings: ()
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                itemsIndexed(events, key = { _, e -> e.id }) { index, event ->
-                    Card(onClick = { onOpenEvent(index, events) }) {
+                itemsIndexed(visibleEvents, key = { _, e -> e.id }) { index, event ->
+                    Card(onClick = { onOpenEvent(index, visibleEvents) }) {
                         Column {
                             val request = ImageRequest.Builder(LocalContext.current)
                                 .data(FrigateClient.thumbnailUrl(event.id))

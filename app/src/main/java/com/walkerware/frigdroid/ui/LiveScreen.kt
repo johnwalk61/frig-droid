@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -43,7 +45,7 @@ import com.walkerware.frigdroid.data.FrigateRepository
 import kotlinx.coroutines.delay
 
 @Composable
-fun LiveScreen(onOpenCamera: (com.walkerware.frigdroid.data.LiveSource) -> Unit, onOpenSettings: () -> Unit, modifier: Modifier = Modifier) {
+fun LiveScreen(onOpenCamera: (com.walkerware.frigdroid.data.LiveSource) -> Unit, onOpenSettings: () -> Unit, modifier: Modifier = Modifier, onOpenQuad: () -> Unit = {}) {
     val cameras by FrigateRepository.cameras.collectAsState()
     val streams by FrigateRepository.streams.collectAsState()
     val customCameras by com.walkerware.frigdroid.data.FrigateClient.settingsRepo.customCameras.collectAsState()
@@ -51,7 +53,7 @@ fun LiveScreen(onOpenCamera: (com.walkerware.frigdroid.data.LiveSource) -> Unit,
     // belonging to a Frigate camera show its latest frame, go2rtc-only
     // streams show an RTSP relay card. Fall back to camera names.
     val hiddenLive by FrigateClient.settingsRepo.hiddenLiveSources.collectAsState()
-    val entryNames = streams.ifEmpty { cameras }.filterNot { it in hiddenLive }
+    val entryNames = FrigateClient.settingsRepo.orderedNames(streams.ifEmpty { cameras }.filterNot { it in hiddenLive })
     val cameraFor: (String) -> String? = { stream ->
         cameras.firstOrNull { stream == it || stream.startsWith("$it" + "_") }
     }
@@ -63,17 +65,25 @@ fun LiveScreen(onOpenCamera: (com.walkerware.frigdroid.data.LiveSource) -> Unit,
     }
     LaunchedEffect(Unit) {
         while (true) {
-            delay(5000)
+            delay(10000)
             tick++
         }
     }
 
     Column(modifier.fillMaxSize().padding(horizontal = 12.dp)) {
-        Text(
-            text = stringResource(R.string.tab_live),
-            style = MaterialTheme.typography.headlineMedium,
-            modifier = Modifier.padding(top = 16.dp, bottom = 8.dp),
-        )
+        Row(
+            Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.tab_live),
+                style = MaterialTheme.typography.headlineMedium,
+            )
+            Spacer(Modifier.weight(1f))
+            androidx.compose.material3.TextButton(onClick = onOpenQuad) {
+                Text(stringResource(R.string.action_quad_view))
+            }
+        }
         if (entryNames.isEmpty() && customCameras.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -118,7 +128,7 @@ fun LiveScreen(onOpenCamera: (com.walkerware.frigdroid.data.LiveSource) -> Unit,
                                 val thumbUrl = baseUrl + (if ('?' in baseUrl) "&" else "?") + "t=" + tick
                                 val request = ImageRequest.Builder(LocalContext.current)
                                     .data(thumbUrl)
-                                    .crossfade(true)
+                                    .crossfade(false)
                                     .diskCachePolicy(CachePolicy.DISABLED)
                                     .memoryCachePolicy(CachePolicy.ENABLED)
                                     .build()
@@ -146,14 +156,16 @@ fun LiveScreen(onOpenCamera: (com.walkerware.frigdroid.data.LiveSource) -> Unit,
                                     }
                                 }
                             }
-                            Box(
-                                Modifier
-                                    .align(Alignment.BottomStart)
-                                    .padding(6.dp)
-                                    .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
-                                    .padding(horizontal = 8.dp, vertical = 3.dp),
-                            ) {
-                                Text(stream, style = MaterialTheme.typography.labelLarge, color = Color.White)
+                            if (!FrigateClient.settingsRepo.hideLiveLabels) {
+                                Box(
+                                    Modifier
+                                        .align(Alignment.BottomStart)
+                                        .padding(6.dp)
+                                        .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
+                                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                                ) {
+                                    Text(stream, style = MaterialTheme.typography.labelLarge, color = Color.White)
+                                }
                             }
                         }
                     }

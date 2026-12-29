@@ -33,7 +33,7 @@ import com.walkerware.frigdroid.data.FrigateRepository
 import kotlinx.coroutines.launch
 
 @Composable
-fun SettingsScreen(modifier: Modifier = Modifier) {
+fun SettingsScreen(modifier: Modifier = Modifier, onOpenGallery: () -> Unit = {}) {
     val initial = FrigateClient.settingsRepo.current()
     var url by remember { mutableStateOf(initial.url) }
     var username by remember { mutableStateOf(initial.username) }
@@ -44,8 +44,12 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
     val loggedIn by FrigateRepository.loggedIn.collectAsState()
     val customCameras by FrigateClient.settingsRepo.customCameras.collectAsState()
     val streams by FrigateRepository.streams.collectAsState()
+    val sourceOrder by FrigateClient.settingsRepo.sourceOrder.collectAsState()
     val hiddenLive by FrigateClient.settingsRepo.hiddenLiveSources.collectAsState()
     var liveColumns by remember { mutableStateOf(FrigateClient.settingsRepo.liveColumns) }
+    val keepScreenOn by FrigateClient.settingsRepo.keepScreenOn.collectAsState()
+    var defaultMuted by remember { mutableStateOf(FrigateClient.settingsRepo.defaultMuted) }
+    var hideLabels by remember { mutableStateOf(FrigateClient.settingsRepo.hideLiveLabels) }
     var customName by remember { mutableStateOf("") }
     var customUrl by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
@@ -115,6 +119,17 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
         status?.let {
             Text(it, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.error)
         }
+        Button(
+            onClick = onOpenGallery,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(stringResource(R.string.action_gallery))
+        }
+        Text(
+            stringResource(R.string.settings_gallery_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         Text(
             stringResource(R.string.settings_custom_cameras),
             style = MaterialTheme.typography.titleMedium,
@@ -195,6 +210,42 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
                 label = { Text(stringResource(R.string.live_grid_2col)) },
             )
         }
+        androidx.compose.foundation.layout.Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        ) {
+            Text(stringResource(R.string.settings_keep_screen_on), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            Switch(
+                checked = keepScreenOn,
+                onCheckedChange = { FrigateClient.settingsRepo.setKeepScreenOn(it) },
+            )
+        }
+        androidx.compose.foundation.layout.Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        ) {
+            Text(stringResource(R.string.settings_default_muted), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            Switch(
+                checked = defaultMuted,
+                onCheckedChange = {
+                    defaultMuted = it
+                    FrigateClient.settingsRepo.defaultMuted = it
+                },
+            )
+        }
+        androidx.compose.foundation.layout.Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        ) {
+            Text(stringResource(R.string.settings_hide_labels), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            Switch(
+                checked = hideLabels,
+                onCheckedChange = {
+                    hideLabels = it
+                    FrigateClient.settingsRepo.hideLiveLabels = it
+                },
+            )
+        }
         Text(
             stringResource(R.string.settings_visible_cameras),
             style = MaterialTheme.typography.titleMedium,
@@ -205,12 +256,23 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        streams.forEach { stream ->
+        val orderedStreams = FrigateClient.settingsRepo.orderedNames(streams, sourceOrder)
+        orderedStreams.forEach { stream ->
             androidx.compose.foundation.layout.Row(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
             ) {
                 Text(stream, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                androidx.compose.material3.IconButton(
+                    onClick = { FrigateClient.settingsRepo.moveSource(stream, true, orderedStreams) },
+                ) {
+                    Text("↑", style = MaterialTheme.typography.titleLarge)
+                }
+                androidx.compose.material3.IconButton(
+                    onClick = { FrigateClient.settingsRepo.moveSource(stream, false, orderedStreams) },
+                ) {
+                    Text("↓", style = MaterialTheme.typography.titleLarge)
+                }
                 Switch(
                     checked = stream !in hiddenLive,
                     onCheckedChange = { shown ->

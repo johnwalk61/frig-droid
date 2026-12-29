@@ -15,6 +15,7 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.view.Surface
+import androidx.core.content.FileProvider
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -104,8 +105,8 @@ class FrameRecorder(context: Context, private val width: Int = 854, private val 
     }
 
     /** Stops encoding and publishes the MP4 to Movies/FrigDroid.
-     *  Returns true when a playable file with at least one frame was saved. */
-    fun stopAndPublish(): Boolean {
+     *  Returns the saved video Uri, or null when nothing playable was saved. */
+    fun stopAndPublish(): Uri? {
         runCatching { codec.signalEndOfInputStream() }
         drainThread.join(5000)
         runCatching { codec.stop() }
@@ -114,15 +115,15 @@ class FrameRecorder(context: Context, private val width: Int = 854, private val 
         if (!muxerStarted || framesWritten == 0) {
             runCatching { muxer.release() }
             outFile.delete()
-            return false
+            return null
         }
         runCatching { muxer.stop() }
         runCatching { muxer.release() }
-        if (!outFile.exists() || outFile.length() == 0L) return false
+        if (!outFile.exists() || outFile.length() == 0L) return null
         return publishToMovies()
     }
 
-    private fun publishToMovies(): Boolean {
+    private fun publishToMovies(): Uri? {
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date(startMillis))
         val name = "frigdroid_$stamp.mp4"
         return try {
@@ -133,20 +134,21 @@ class FrameRecorder(context: Context, private val width: Int = 854, private val 
                     put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/FrigDroid")
                 }
                 val uri: Uri = appContext.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
-                    ?: return false
+                    ?: return null
                 appContext.contentResolver.openOutputStream(uri)?.use { out ->
                     outFile.inputStream().use { input -> input.copyTo(out) }
-                } ?: return false
+                } ?: return null
                 outFile.delete()
-                true
+                uri
             } else {
                 val dir = appContext.getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: appContext.cacheDir
-                outFile.copyTo(File(dir, name), overwrite = true)
+                val dest = File(dir, name)
+                outFile.copyTo(dest, overwrite = true)
                 outFile.delete()
-                true
+                FileProvider.getUriForFile(appContext, "${appContext.packageName}.share", dest)
             }
         } catch (e: Exception) {
-            false
+            null
         }
     }
 }

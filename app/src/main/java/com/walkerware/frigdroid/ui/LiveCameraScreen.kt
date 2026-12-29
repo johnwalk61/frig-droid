@@ -1,9 +1,17 @@
 package com.walkerware.frigdroid.ui
 
+import android.Manifest
 import android.app.Activity
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.content.ContentValues
+import android.content.Intent
 import android.graphics.BitmapFactory
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.view.LayoutInflater
 import android.view.TextureView
 import android.widget.Toast
@@ -17,14 +25,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -34,6 +45,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -46,11 +58,13 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.MediaItem
@@ -61,30 +75,41 @@ import com.walkerware.frigdroid.R
 import com.walkerware.frigdroid.data.FrigateClient
 import com.walkerware.frigdroid.data.FrameRecorder
 import com.walkerware.frigdroid.data.LiveSource
+import com.walkerware.frigdroid.data.TalkSession
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /** Fullscreen live view. Frigate cameras use the MJPEG feed
  *  (/api/<camera>?fps=15&height=720) decoded frame by frame; user-added
  *  RTSP cameras play through ExoPlayer. In landscape the app bar and
  *  system bars hide for true fullscreen viewing. */
 @Composable
-fun LiveCameraScreen(source: LiveSource, onBack: () -> Unit) {
+fun LiveCameraScreen(source: LiveSource, onBack: () -> Unit, onOpenRecordings: (String) -> Unit = {}) {
     BackHandler { onBack() }
     var bitmap by remember(source) { mutableStateOf<Bitmap?>(null) }
     var error by remember(source) { mutableStateOf<String?>(null) }
     var rtspFailed by remember(source) { mutableStateOf(false) }
-    var muted by remember(source) { mutableStateOf(false) }
+    var muted by remember(source) { mutableStateOf(FrigateClient.settingsRepo.defaultMuted) }
     val zoom = remember(source) { ZoomState() }
     var recording by remember(source) { mutableStateOf(false) }
     var recElapsedSec by remember(source) { mutableIntStateOf(0) }
     var playerTextureView by remember { mutableStateOf<TextureView?>(null) }
+    var savedRecordingUri by remember(source) { mutableStateOf<Uri?>(null) }
+    var talking by remember(source) { mutableStateOf(false) }
+    var talkSession by remember(source) { mutableStateOf<TalkSession?>(null) }
+    val talkStream = (source as? LiveSource.Rtsp)?.let { FrigateClient.relayStreamName(it.custom.url) }
+    val scope = rememberCoroutineScope()
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val context = LocalContext.current
     val activity = context as? Activity
@@ -157,37 +182,163 @@ fun LiveCameraScreen(source: LiveSource, onBack: () -> Unit) {
         }
     }
 
+    suspend fun captureCurrentFrame(): Bitmap? = when (val s = source) {
+        is LiveSource.Frigate -> bitmap
+        is LiveSource.Rtsp -> {
+            val relay = FrigateClient.relayStreamName(s.custom.url)
+            if (relay != null) {
+                fetchFrameBitmap(FrigateClient.go2rtcFrameUrl(relay))
+            } else {
+                playerTextureView?.let { tv -> runCatching { tv.getBitmap(854, 480) }.getOrNull() }
+            }
+        }
+    }
+
+    fun takeSnapshot() {
+        scope.launch {
+            val bmp = captureCurrentFrame()
+            val ok = bmp != null && saveSnapshotToPictures(context, bmp)
+            Toast.makeText(
+                context,
+                if (ok) "Snapshot saved to Pictures/FrigDroid" else "Snapshot failed",
+                Toast.LENGTH_SHORT,
+            ).show()
+        }
+    }
+
+    fun shareRecording(uri: Uri) {
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "video/mp4"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(intent, null))
+    }
+
+    // Push-to-talk: the WebRTC session connects on first press and then
+    // stays connected standby-muted; holding un-mutes, releasing re-mutes,
+    // double-tap hangs up.
+    fun startTalk(unmuteOnReady: Boolean) {
+        val stream = talkStream ?: return
+        scope.launch {
+            val session = TalkSession(context, stream)
+            talkSession = session
+            val ok = session.start()
+            if (ok) {
+                if (unmuteOnReady) {
+                    session.setMuted(false)
+                    talking = true
+                }
+            } else {
+                talkSession = null
+                talking = false
+                Toast.makeText(context, "Talk failed — this stream may not support two-way audio", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    fun stopTalk() {
+        talkSession?.stop()
+        talkSession = null
+        talking = false
+    }
+
+    val micLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) startTalk(unmuteOnReady = false)
+    }
+
+    fun onTalkPress() {
+        val session = talkSession
+        if (session != null) {
+            session.setMuted(false)
+            talking = true
+        } else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            startTalk(unmuteOnReady = true)
+        } else {
+            micLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    fun onTalkRelease() {
+        talkSession?.setMuted(true)
+        talking = false
+    }
+
+    @Composable
+    fun ActionButton(text: String, onClick: () -> Unit, active: Boolean = false) {
+        Button(
+            onClick = onClick,
+            shape = RoundedCornerShape(50),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = if (active) Color.Red.copy(alpha = 0.75f) else Color.White.copy(alpha = 0.16f),
+                contentColor = Color.White,
+            ),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 13.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 3.dp).height(52.dp),
+        ) {
+            Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
+        }
+    }
+
+    @Composable
+    fun TalkButton() {
+        Box(
+            Modifier.pointerInput(talkStream) {
+                detectTapGestures(
+                    onPress = {
+                        onTalkPress()
+                        tryAwaitRelease()
+                        onTalkRelease()
+                    },
+                    onDoubleTap = { stopTalk() },
+                )
+            }
+                .shadow(4.dp, RoundedCornerShape(50))
+                .background(
+                    if (talking) Color.Red.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.18f),
+                    RoundedCornerShape(50),
+                )
+                .height(52.dp)
+                .padding(horizontal = 18.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                stringResource(if (talking) R.string.action_talking else R.string.action_talk),
+                color = Color.White,
+                style = MaterialTheme.typography.titleMedium,
+            )
+        }
+    }
+
+    DisposableEffect(source) {
+        onDispose { talkSession?.stop() }
+    }
+
     // Recording loop: capture the current picture every ~125 ms and encode
     // to MP4. Leaving the screen (or tapping Stop) finalises and publishes
     // the file to Movies/FrigDroid.
     LaunchedEffect(recording, source) {
         if (!recording) return@LaunchedEffect
+        savedRecordingUri = null
         val recorder = FrameRecorder(context)
         val startedAt = System.currentTimeMillis()
         try {
             while (isActive) {
                 recElapsedSec = ((System.currentTimeMillis() - startedAt) / 1000).toInt()
-                val frame: Bitmap? = when (val s = source) {
-                    is LiveSource.Frigate -> bitmap
-                    is LiveSource.Rtsp -> {
-                        val relay = FrigateClient.relayStreamName(s.custom.url)
-                        if (relay != null) {
-                            fetchFrameBitmap(FrigateClient.go2rtcFrameUrl(relay))
-                        } else {
-                            playerTextureView?.let { tv -> runCatching { tv.getBitmap(854, 480) }.getOrNull() }
-                        }
-                    }
-                }
+                val frame = captureCurrentFrame()
                 if (frame != null) recorder.writeFrame(frame)
                 delay(125)
             }
         } finally {
             withContext(NonCancellable) {
-                val ok = recorder.stopAndPublish()
+                val uri = recorder.stopAndPublish()
                 withContext(Dispatchers.Main) {
+                    if (uri != null) savedRecordingUri = uri
                     Toast.makeText(
                         context,
-                        if (ok) "Recording saved to Movies/FrigDroid" else "Recording discarded",
+                        if (uri != null) "Recording saved to Movies/FrigDroid" else "Recording discarded",
                         Toast.LENGTH_SHORT,
                     ).show()
                 }
@@ -197,38 +348,24 @@ fun LiveCameraScreen(source: LiveSource, onBack: () -> Unit) {
 
     Column(Modifier.fillMaxSize().background(Color.Black)) {
         if (!isLandscape) {
-            TopAppBar(
-                title = { Text(title) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Text("‹", color = Color.White, style = MaterialTheme.typography.headlineMedium)
-                    }
-                },
-                actions = {
-                    if (source is LiveSource.Rtsp) {
-                        TextButton(onClick = { muted = !muted }) {
-                            Text(
-                                stringResource(if (muted) R.string.action_unmute else R.string.action_mute),
-                                color = Color.White,
-                            )
-                        }
-                    }
-                    TextButton(onClick = { recording = !recording }) {
-                        Text(
-                            (if (recording) "■ " + stringResource(R.string.action_record_stop) else "● " + stringResource(R.string.action_record)),
-                            color = if (recording) Color.Red else Color.White,
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color.Black,
-                    titleContentColor = Color.White,
-                    actionIconContentColor = Color.White,
-                    navigationIconContentColor = Color.White,
-                ),
-            )
+            Row(
+                Modifier.fillMaxWidth().background(Color.Black).statusBarsPadding().padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onBack) {
+                    Text("‹", color = Color.White, style = MaterialTheme.typography.headlineMedium)
+                }
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
-        Box(Modifier.fillMaxSize()) {
+        Box(if (isLandscape) Modifier.fillMaxSize() else Modifier.weight(1f).fillMaxWidth()) {
             when (val s = source) {
                 is LiveSource.Rtsp -> {
                     val relayStream = FrigateClient.relayStreamName(s.custom.url)
@@ -278,6 +415,19 @@ fun LiveCameraScreen(source: LiveSource, onBack: () -> Unit) {
                         .padding(horizontal = 10.dp, vertical = 4.dp),
                 )
             }
+            savedRecordingUri?.let { uri ->
+                if (!recording) {
+                    TextButton(
+                        onClick = { shareRecording(uri) },
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 54.dp)
+                            .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(10.dp)),
+                    ) {
+                        Text("↗ " + stringResource(R.string.action_share_recording), color = Color.White)
+                    }
+                }
+            }
             if (isLandscape) {
                 Row(
                     Modifier
@@ -294,19 +444,29 @@ fun LiveCameraScreen(source: LiveSource, onBack: () -> Unit) {
                         .padding(10.dp)
                         .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(10.dp)),
                 ) {
-                    TextButton(onClick = { recording = !recording }) {
-                        Text(
-                            (if (recording) "■ " + stringResource(R.string.action_record_stop) else "● " + stringResource(R.string.action_record)),
-                            color = if (recording) Color.Red else Color.White,
+                    if (talkStream != null) {
+                        TalkButton()
+                    }
+                    if (source is LiveSource.Frigate) {
+                        ActionButton(
+                            text = stringResource(R.string.action_history),
+                            onClick = { onOpenRecordings((source as LiveSource.Frigate).camera) },
                         )
                     }
+                    ActionButton(
+                        text = stringResource(R.string.action_snapshot),
+                        onClick = { takeSnapshot() },
+                    )
+                    ActionButton(
+                        text = (if (recording) "■ " + stringResource(R.string.action_record_stop) else "● " + stringResource(R.string.action_record)),
+                        onClick = { recording = !recording },
+                        active = recording,
+                    )
                     if (source is LiveSource.Rtsp) {
-                        TextButton(onClick = { muted = !muted }) {
-                            Text(
-                                stringResource(if (muted) R.string.action_unmute else R.string.action_mute),
-                                color = Color.White,
-                            )
-                        }
+                        ActionButton(
+                            text = stringResource(if (muted) R.string.action_unmute else R.string.action_mute),
+                            onClick = { muted = !muted },
+                        )
                     }
                 }
                 Text(
@@ -318,6 +478,38 @@ fun LiveCameraScreen(source: LiveSource, onBack: () -> Unit) {
                         .padding(14.dp)
                         .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
                         .padding(horizontal = 10.dp, vertical = 4.dp),
+                )
+            }
+        }
+        if (!isLandscape) {
+            Row(
+                Modifier.fillMaxWidth().background(Color.Black).navigationBarsPadding().padding(horizontal = 12.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (talkStream != null) {
+                    TalkButton()
+                }
+                if (source is LiveSource.Rtsp) {
+                    ActionButton(
+                        text = stringResource(if (muted) R.string.action_unmute else R.string.action_mute),
+                        onClick = { muted = !muted },
+                    )
+                }
+                if (source is LiveSource.Frigate) {
+                    ActionButton(
+                        text = stringResource(R.string.action_history),
+                        onClick = { onOpenRecordings((source as LiveSource.Frigate).camera) },
+                    )
+                }
+                ActionButton(
+                    text = stringResource(R.string.action_snapshot),
+                    onClick = { takeSnapshot() },
+                )
+                ActionButton(
+                    text = (if (recording) "■ " + stringResource(R.string.action_record_stop) else "● " + stringResource(R.string.action_record)),
+                    onClick = { recording = !recording },
+                    active = recording,
                 )
             }
         }
@@ -429,24 +621,50 @@ private class ZoomState {
     var offset by mutableStateOf(Offset.Zero)
     var viewport by mutableStateOf(IntSize.Zero)
 
+    var peek by mutableStateOf(false)
+    var peekPoint by mutableStateOf(Offset.Zero)
+
     fun reset() {
         scale = 1f
         offset = Offset.Zero
+        peek = false
+    }
+
+    fun clampOffset(proposed: Offset, s: Float): Offset {
+        if (s <= 1f || viewport == IntSize.Zero) return Offset.Zero
+        val maxX = viewport.width * (s - 1f) / 2f
+        val maxY = viewport.height * (s - 1f) / 2f
+        return Offset(proposed.x.coerceIn(-maxX, maxX), proposed.y.coerceIn(-maxY, maxY))
+    }
+
+    fun onDoubleTap(point: Offset) {
+        if (scale > 1.05f) {
+            reset()
+        } else if (viewport != IntSize.Zero) {
+            val s = 2.5f
+            scale = s
+            offset = clampOffset(
+                Offset((viewport.width / 2f - point.x) * s, (viewport.height / 2f - point.y) * s),
+                s,
+            )
+        }
+    }
+
+    fun onPress(point: Offset) {
+        if (scale <= 1.05f) {
+            peekPoint = point
+            peek = true
+        }
+    }
+
+    fun onPressEnd() {
+        peek = false
     }
 
     fun onTransform(pan: Offset, zoom: Float) {
         val newScale = (scale * zoom).coerceIn(1f, 6f)
         scale = newScale
-        if (newScale <= 1f || viewport == IntSize.Zero) {
-            offset = Offset.Zero
-            return
-        }
-        val maxX = viewport.width * (newScale - 1f) / 2f
-        val maxY = viewport.height * (newScale - 1f) / 2f
-        offset = Offset(
-            (offset.x + pan.x).coerceIn(-maxX, maxX),
-            (offset.y + pan.y).coerceIn(-maxY, maxY),
-        )
+        offset = clampOffset(Offset(offset.x + pan.x, offset.y + pan.y), newScale)
     }
 }
 
@@ -456,13 +674,33 @@ private fun Modifier.zoomableState(state: ZoomState): Modifier = this
         detectTransformGestures { _, pan, zoom, _ -> state.onTransform(pan, zoom) }
     }
     .pointerInput(state) {
-        detectTapGestures(onDoubleTap = { state.reset() })
+        detectTapGestures(
+            onDoubleTap = { state.onDoubleTap(it) },
+            onPress = { offset ->
+                state.onPress(offset)
+                tryAwaitRelease()
+                state.onPressEnd()
+            },
+        )
     }
     .graphicsLayer {
-        scaleX = state.scale
-        scaleY = state.scale
-        translationX = state.offset.x
-        translationY = state.offset.y
+        val peeking = state.peek && state.scale <= 1.05f
+        val effScale = if (peeking) 2f else state.scale
+        val effOffset = if (peeking) {
+            state.clampOffset(
+                Offset(
+                    (state.viewport.width / 2f - state.peekPoint.x) * 2f,
+                    (state.viewport.height / 2f - state.peekPoint.y) * 2f,
+                ),
+                2f,
+            )
+        } else {
+            state.offset
+        }
+        scaleX = effScale
+        scaleY = effScale
+        translationX = effOffset.x
+        translationY = effOffset.y
     }
 
 private suspend fun fetchFrameBitmap(url: String): Bitmap? = withContext(Dispatchers.IO) {
@@ -476,6 +714,26 @@ private suspend fun fetchFrameBitmap(url: String): Bitmap? = withContext(Dispatc
 }
 
 private fun formatElapsed(totalSec: Int): String = "%d:%02d".format(totalSec / 60, totalSec % 60)
+
+private fun saveSnapshotToPictures(context: android.content.Context, bitmap: Bitmap): Boolean {
+    val name = "frigdroid_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".jpg"
+    return try {
+        if (Build.VERSION.SDK_INT >= 29) {
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, name)
+                put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/FrigDroid")
+            }
+            val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return false
+            context.contentResolver.openOutputStream(uri)?.use { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) } ?: return false
+        } else {
+            val dir = context.getExternalFilesDir(Environment.DIRECTORY_PICTURES) ?: context.cacheDir
+            File(dir, name).outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+        }
+    } catch (e: Exception) {
+        false
+    }
+}
 
 private fun findMarker(bytes: ByteArray, from: Int, start: Boolean): Int {
     val m1: Byte = -1 // 0xFF

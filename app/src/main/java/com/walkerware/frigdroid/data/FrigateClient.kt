@@ -209,6 +209,7 @@ object FrigateClient {
         labels: Set<String>,
         offset: Int,
         limit: Int = 48,
+        afterEpochSec: Double? = null,
     ): List<EventItem> {
         val query = mutableListOf(
             "limit=$limit",
@@ -217,6 +218,7 @@ object FrigateClient {
         )
         if (cameras.isNotEmpty()) query += "cameras=${Uri.encode(cameras.joinToString(","))}"
         if (labels.isNotEmpty()) query += "labels=${Uri.encode(labels.joinToString(","))}"
+        if (afterEpochSec != null) query += "after=${afterEpochSec.toLong()}"
         val array = getJsonArray("/api/events?" + query.joinToString("&"))
         val events = mutableListOf<EventItem>()
         for (i in 0 until array.length()) {
@@ -241,4 +243,26 @@ object FrigateClient {
     fun snapshotUrl(eventId: String): String = "${baseUrl()}/api/events/${Uri.encode(eventId)}/snapshot.jpg"
     fun clipUrl(eventId: String): String = "${baseUrl()}/api/events/${Uri.encode(eventId)}/clip.mp4"
     fun mjpegUrl(camera: String): String = "${baseUrl()}/api/${Uri.encode(camera)}?fps=15&height=720"
+
+    /** Continuous-recording segments for [camera] between epoch seconds. */
+    suspend fun fetchRecordings(camera: String, afterEpochSec: Double, beforeEpochSec: Double): List<RecordingItem> {
+        val array = getJsonArray(
+            "/api/${Uri.encode(camera)}/recordings?after=${afterEpochSec.toLong()}&before=${beforeEpochSec.toLong()}",
+        )
+        val items = mutableListOf<RecordingItem>()
+        for (i in 0 until array.length()) {
+            val o = array.optJSONObject(i) ?: continue
+            val start = o.optDouble("start_time", 0.0)
+            val end = o.optDouble("end_time", 0.0)
+            if (start <= 0.0 || end <= start) continue
+            val duration = o.optDouble("duration", end - start)
+            items += RecordingItem(start, end, duration)
+        }
+        return items.sortedByDescending { it.startTime }
+    }
+
+    fun vodUrl(camera: String, startEpochSec: Double, endEpochSec: Double): String =
+        "${baseUrl()}/vod/${Uri.encode(camera)}/start/${startEpochSec.toLong()}/end/${endEpochSec.toLong()}/index.m3u8"
 }
+
+data class RecordingItem(val startTime: Double, val endTime: Double, val duration: Double)

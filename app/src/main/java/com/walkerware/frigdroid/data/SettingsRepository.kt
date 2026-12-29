@@ -43,6 +43,28 @@ class SettingsRepository(context: Context) {
             prefs.edit().putString(KEY_LAN_HOST, value.trim()).apply()
         }
 
+    private val _keepScreenOn = MutableStateFlow(prefs.getBoolean(KEY_KEEP_SCREEN_ON, false))
+    val keepScreenOn: StateFlow<Boolean> = _keepScreenOn
+
+    fun setKeepScreenOn(value: Boolean) {
+        prefs.edit().putBoolean(KEY_KEEP_SCREEN_ON, value).apply()
+        _keepScreenOn.value = value
+    }
+
+    /** Start RTSP live videos muted (on by default). */
+    var defaultMuted: Boolean
+        get() = prefs.getBoolean(KEY_DEFAULT_MUTED, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_DEFAULT_MUTED, value).apply()
+        }
+
+    /** Hide stream/camera name labels on Live tiles. */
+    var hideLiveLabels: Boolean
+        get() = prefs.getBoolean(KEY_HIDE_LABELS, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_HIDE_LABELS, value).apply()
+        }
+
     /** Live-grid column count (1 or 2), local only. */
     var liveColumns: Int
         get() = prefs.getInt(KEY_LIVE_COLUMNS, 2).coerceIn(1, 2)
@@ -77,6 +99,43 @@ class SettingsRepository(context: Context) {
         val updated = if (hidden) _hiddenLiveSources.value + name else _hiddenLiveSources.value - name
         prefs.edit().putStringSet(KEY_HIDDEN_LIVE, updated).apply()
         _hiddenLiveSources.value = updated
+    }
+
+    private val _sourceOrder = MutableStateFlow(loadSourceOrder())
+    val sourceOrder: StateFlow<List<String>> = _sourceOrder
+
+    /** Live-grid ordering: saved names first (in saved order), rest appended. */
+    fun orderedNames(names: List<String>, order: List<String> = _sourceOrder.value): List<String> {
+        if (order.isEmpty()) return names
+        return names.sortedBy { order.indexOf(it).let { i -> if (i < 0) Int.MAX_VALUE else i } }
+    }
+
+    fun moveSource(name: String, up: Boolean, current: List<String>) {
+        val base = (_sourceOrder.value.ifEmpty { current }).toMutableList()
+        if (name !in base) base.add(name)
+        val idx = base.indexOf(name)
+        val swapWith = if (up) idx - 1 else idx + 1
+        if (swapWith !in base.indices) return
+        val tmp = base[idx]
+        base[idx] = base[swapWith]
+        base[swapWith] = tmp
+        saveSourceOrder(base)
+    }
+
+    private fun loadSourceOrder(): List<String> {
+        val raw = prefs.getString(KEY_SOURCE_ORDER, "").orEmpty()
+        if (raw.isEmpty()) return emptyList()
+        return runCatching {
+            val array = org.json.JSONArray(raw)
+            (0 until array.length()).mapNotNull { i -> array.optString(i).takeIf { it.isNotEmpty() } }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun saveSourceOrder(order: List<String>) {
+        val array = org.json.JSONArray()
+        order.forEach { array.put(it) }
+        prefs.edit().putString(KEY_SOURCE_ORDER, array.toString()).apply()
+        _sourceOrder.value = order
     }
 
     private fun loadHiddenLiveSources(): Set<String> =
@@ -119,5 +178,9 @@ class SettingsRepository(context: Context) {
         private const val KEY_HIDDEN_LIVE = "hidden_live_sources"
         private const val KEY_LAN_HOST = "lan_host"
         private const val KEY_LIVE_COLUMNS = "live_columns"
+        private const val KEY_KEEP_SCREEN_ON = "keep_screen_on"
+        private const val KEY_DEFAULT_MUTED = "default_muted"
+        private const val KEY_HIDE_LABELS = "hide_live_labels"
+        private const val KEY_SOURCE_ORDER = "source_order"
     }
 }

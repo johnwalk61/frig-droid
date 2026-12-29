@@ -1,6 +1,8 @@
 package com.walkerware.frigdroid
 
 import android.Manifest
+import android.app.Activity
+import android.view.WindowManager
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -32,10 +34,13 @@ import com.walkerware.frigdroid.data.EventItem
 import com.walkerware.frigdroid.data.FrigateClient
 import com.walkerware.frigdroid.data.FrigateRepository
 import com.walkerware.frigdroid.ui.EventsScreen
+import com.walkerware.frigdroid.ui.GalleryScreen
 import com.walkerware.frigdroid.ui.EventDetailScreen
 import com.walkerware.frigdroid.ui.FrigDroidTheme
 import com.walkerware.frigdroid.ui.LiveCameraScreen
 import com.walkerware.frigdroid.ui.LiveScreen
+import com.walkerware.frigdroid.ui.QuadViewScreen
+import com.walkerware.frigdroid.ui.RecordingsScreen
 import com.walkerware.frigdroid.ui.SettingsScreen
 import kotlinx.coroutines.launch
 
@@ -57,6 +62,9 @@ private fun Root() {
     var liveSource by remember { mutableStateOf<com.walkerware.frigdroid.data.LiveSource?>(null) }
     var selectedEventIndex by remember { mutableIntStateOf(-1) }
     var eventList by remember { mutableStateOf<List<EventItem>>(emptyList()) }
+    var showQuad by remember { mutableStateOf(false) }
+    var recordingsCamera by remember { mutableStateOf<String?>(null) }
+    var showGallery by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         if (FrigateClient.settingsRepo.current().username.isNotEmpty()) {
@@ -75,10 +83,37 @@ private fun Root() {
         }
     }
 
+    val keepScreenOn by FrigateClient.settingsRepo.keepScreenOn.collectAsState()
+    val activity = LocalContext.current as? Activity
+    LaunchedEffect(keepScreenOn) {
+        val window = activity?.window ?: return@LaunchedEffect
+        if (keepScreenOn) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
     val source = liveSource
     val event = eventList.getOrNull(selectedEventIndex)
     when {
-        source != null -> LiveCameraScreen(source = source, onBack = { liveSource = null })
+        recordingsCamera != null -> RecordingsScreen(
+            camera = recordingsCamera!!,
+            onBack = { recordingsCamera = null },
+        )
+        source != null -> LiveCameraScreen(
+            source = source,
+            onBack = { liveSource = null },
+            onOpenRecordings = { recordingsCamera = it },
+        )
+        showGallery -> GalleryScreen(onBack = { showGallery = false })
+        showQuad -> QuadViewScreen(
+            onBack = { showQuad = false },
+            onOpenCamera = {
+                liveSource = it
+                showQuad = false
+            },
+        )
         event != null -> EventDetailScreen(
             event = event,
             onBack = { selectedEventIndex = -1 },
@@ -114,6 +149,7 @@ private fun Root() {
                     onOpenCamera = { liveSource = it },
                     onOpenSettings = { tab = 2 },
                     modifier = Modifier.padding(padding),
+                    onOpenQuad = { showQuad = true },
                 )
                 1 -> EventsScreen(
                     onOpenEvent = { index, list ->
@@ -123,7 +159,7 @@ private fun Root() {
                     onOpenSettings = { tab = 2 },
                     modifier = Modifier.padding(padding),
                 )
-                else -> SettingsScreen(modifier = Modifier.padding(padding))
+                else -> SettingsScreen(modifier = Modifier.padding(padding), onOpenGallery = { showGallery = true })
             }
         }
     }

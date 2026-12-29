@@ -32,8 +32,8 @@ android {
         applicationId = "com.walker.walkerfrigdroid"
         minSdk = 26
         targetSdk = 37
-        versionCode = 4
-        versionName = "1.3"
+        versionCode = 5
+        versionName = "1.4"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -50,8 +50,10 @@ android {
     buildTypes {
         release {
             signingConfig = signingConfigs.getByName("release")
-            isMinifyEnabled = true
-            isShrinkResources = true
+            // Minify off: R8 breaks WebRTC's JNI class lookups on device
+            // (JNI_OnLoad abort) despite keep rules. Revisit if rules improve.
+            isMinifyEnabled = false
+            isShrinkResources = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
@@ -85,4 +87,6 @@ dependencies {
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.ui)
     implementation(libs.media3.rtsp)
+    implementation(libs.media3.exoplayer.hls)
+    implementation(libs.webrtc)
 }
