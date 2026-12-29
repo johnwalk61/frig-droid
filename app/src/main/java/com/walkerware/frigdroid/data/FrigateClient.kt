@@ -225,7 +225,7 @@ object FrigateClient {
                 id = o.optString("id"),
                 camera = o.optString("camera"),
                 label = o.optString("label"),
-                subLabel = o.optString("sub_label"),
+                subLabel = if (o.isNull("sub_label")) "" else o.optString("sub_label"),
                 score = if (o.has("score")) o.optDouble("score", 0.0) else 0.0,
                 startTime = o.optDouble("start_time", 0.0),
                 endTime = if (o.isNull("end_time")) null else o.optDouble("end_time").takeIf { it > 0 },

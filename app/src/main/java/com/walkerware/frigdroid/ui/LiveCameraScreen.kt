@@ -7,6 +7,7 @@ import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -146,15 +147,6 @@ fun LiveCameraScreen(source: LiveSource, onBack: () -> Unit) {
                     color = Color.White,
                     modifier = Modifier.padding(top = 10.dp),
                 )
-                Spacer(Modifier.weight(1f))
-                if (source is LiveSource.Rtsp) {
-                    TextButton(onClick = { muted = !muted }) {
-                        Text(
-                            stringResource(if (muted) R.string.action_unmute else R.string.action_mute),
-                            color = Color.White,
-                        )
-                    }
-                }
             }
         }
         Box(Modifier.fillMaxSize()) {
@@ -162,11 +154,11 @@ fun LiveCameraScreen(source: LiveSource, onBack: () -> Unit) {
                 is LiveSource.Rtsp -> {
                     val relayStream = FrigateClient.relayStreamName(s.custom.url)
                     if (relayStream != null && !rtspFailed) {
-                        RtspPlayer(url = s.custom.url, modifier = Modifier.fillMaxSize(), muted = muted, onError = { rtspFailed = true })
+                        RtspPlayer(url = s.custom.url, modifier = Modifier.fillMaxSize(), muted = muted, onToggleMute = { muted = !muted }, onError = { rtspFailed = true })
                     } else if (relayStream != null) {
                         FramePollingView(stream = relayStream, modifier = Modifier.fillMaxSize())
                     } else {
-                        RtspPlayer(url = s.custom.url, modifier = Modifier.fillMaxSize(), muted = muted)
+                        RtspPlayer(url = s.custom.url, modifier = Modifier.fillMaxSize(), muted = muted, onToggleMute = { muted = !muted })
                     }
                 }
                 is LiveSource.Frigate -> {
@@ -204,13 +196,19 @@ fun LiveCameraScreen(source: LiveSource, onBack: () -> Unit) {
                     TextButton(onClick = onBack) {
                         Text("‹ " + stringResource(R.string.action_back), color = Color.White)
                     }
-                    if (source is LiveSource.Rtsp) {
-                        TextButton(onClick = { muted = !muted }) {
-                            Text(
-                                stringResource(if (muted) R.string.action_unmute else R.string.action_mute),
-                                color = Color.White,
-                            )
-                        }
+                }
+                if (source is LiveSource.Rtsp) {
+                    TextButton(
+                        onClick = { muted = !muted },
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(10.dp)
+                            .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(10.dp)),
+                    ) {
+                        Text(
+                            stringResource(if (muted) R.string.action_unmute else R.string.action_mute),
+                            color = Color.White,
+                        )
                     }
                 }
                 Text(
@@ -256,7 +254,7 @@ private fun FramePollingView(stream: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun RtspPlayer(url: String, modifier: Modifier = Modifier, muted: Boolean = false, onError: (() -> Unit)? = null) {
+private fun RtspPlayer(url: String, modifier: Modifier = Modifier, muted: Boolean = false, onToggleMute: () -> Unit = {}, onError: (() -> Unit)? = null) {
     val context = LocalContext.current
     var error by remember(url) { mutableStateOf<String?>(null) }
     val player = remember(url) {
@@ -284,27 +282,40 @@ private fun RtspPlayer(url: String, modifier: Modifier = Modifier, muted: Boolea
     DisposableEffect(url) {
         onDispose { player.release() }
     }
-    Box(modifier) {
-        AndroidView(
-            factory = { ctx ->
-                PlayerView(ctx).apply {
-                    setPlayer(player)
-                    useController = false
-                }
-            },
-            modifier = Modifier.fillMaxSize(),
-        )
-        error?.let {
-            Text(
-                it,
-                color = Color.White,
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(14.dp)
-                    .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
+    Column(modifier) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            AndroidView(
+                factory = { ctx ->
+                    PlayerView(ctx).apply {
+                        setPlayer(player)
+                        useController = false
+                    }
+                },
+                modifier = Modifier.fillMaxSize(),
             )
+            error?.let {
+                Text(
+                    it,
+                    color = Color.White,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(14.dp)
+                        .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().background(Color.Black).padding(end = 6.dp),
+            horizontalArrangement = Arrangement.End,
+        ) {
+            TextButton(onClick = onToggleMute) {
+                Text(
+                    stringResource(if (muted) R.string.action_unmute else R.string.action_mute),
+                    color = Color.White,
+                )
+            }
         }
     }
 }

@@ -48,7 +48,8 @@ class MainActivity : ComponentActivity() {
 private fun Root() {
     var tab by remember { mutableIntStateOf(if (FrigateClient.settingsRepo.current().username.isEmpty()) 2 else 0) }
     var liveSource by remember { mutableStateOf<com.walkerware.frigdroid.data.LiveSource?>(null) }
-    var selectedEvent by remember { mutableStateOf<EventItem?>(null) }
+    var selectedEventIndex by remember { mutableIntStateOf(-1) }
+    var eventList by remember { mutableStateOf<List<EventItem>>(emptyList()) }
 
     LaunchedEffect(Unit) {
         if (FrigateClient.settingsRepo.current().username.isNotEmpty()) {
@@ -57,10 +58,15 @@ private fun Root() {
     }
 
     val source = liveSource
-    val event = selectedEvent
+    val event = eventList.getOrNull(selectedEventIndex)
     when {
         source != null -> LiveCameraScreen(source = source, onBack = { liveSource = null })
-        event != null -> EventDetailScreen(event = event, onBack = { selectedEvent = null })
+        event != null -> EventDetailScreen(
+            event = event,
+            onBack = { selectedEventIndex = -1 },
+            onPrev = if (selectedEventIndex > 0) ({ selectedEventIndex-- }) else null,
+            onNext = if (selectedEventIndex in 0 until eventList.lastIndex) ({ selectedEventIndex++ }) else null,
+        )
         else -> Scaffold(
             bottomBar = {
                 NavigationBar {
@@ -92,7 +98,10 @@ private fun Root() {
                     modifier = Modifier.padding(padding),
                 )
                 1 -> EventsScreen(
-                    onOpenEvent = { selectedEvent = it },
+                    onOpenEvent = { index, list ->
+                        eventList = list
+                        selectedEventIndex = index
+                    },
                     onOpenSettings = { tab = 2 },
                     modifier = Modifier.padding(padding),
                 )

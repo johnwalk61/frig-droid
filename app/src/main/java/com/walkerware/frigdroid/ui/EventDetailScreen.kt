@@ -2,15 +2,21 @@ package com.walkerware.frigdroid.ui
 
 import android.content.Context
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -20,7 +26,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -43,10 +52,31 @@ import java.util.Locale
 private val FULL_FORMAT = SimpleDateFormat("EEE, MMM d, yyyy HH:mm:ss", Locale.getDefault())
 
 @Composable
-fun EventDetailScreen(event: EventItem, onBack: () -> Unit) {
+fun EventDetailScreen(
+    event: EventItem,
+    onBack: () -> Unit,
+    onPrev: (() -> Unit)? = null,
+    onNext: (() -> Unit)? = null,
+) {
     BackHandler { onBack() }
     val context = LocalContext.current
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .pointerInput(event.id, onPrev, onNext) {
+                var total = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = { total = 0f },
+                    onHorizontalDrag = { _, amount -> total += amount },
+                    onDragEnd = {
+                        when {
+                            total < -140f -> onNext?.invoke()
+                            total > 140f -> onPrev?.invoke()
+                        }
+                    },
+                )
+            }
+    ) {
         Row(Modifier.fillMaxWidth().padding(8.dp)) {
             TextButton(onClick = onBack) {
                 Text("‹ " + stringResource(R.string.action_back))
@@ -56,6 +86,17 @@ fun EventDetailScreen(event: EventItem, onBack: () -> Unit) {
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.padding(top = 10.dp),
             )
+            Spacer(Modifier.weight(1f))
+            if (onPrev != null) {
+                TextButton(onClick = onPrev) {
+                    Text("‹ " + stringResource(R.string.event_prev))
+                }
+            }
+            if (onNext != null) {
+                TextButton(onClick = onNext) {
+                    Text(stringResource(R.string.event_next) + " ›")
+                }
+            }
         }
         val snapshotRequest = ImageRequest.Builder(context)
             .data(FrigateClient.snapshotUrl(event.id))
@@ -83,13 +124,14 @@ fun EventDetailScreen(event: EventItem, onBack: () -> Unit) {
             ClipPlayer(event)
         }
     }
+    }
 }
 
 @Composable
 private fun MetaRow(label: String, value: String) {
     Row(Modifier.padding(vertical = 3.dp)) {
         Text("$label:  ", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, style = MaterialTheme.typography.bodyMedium)
+        Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
     }
 }
 

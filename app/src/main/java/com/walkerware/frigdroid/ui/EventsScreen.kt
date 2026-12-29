@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
@@ -57,7 +58,7 @@ private val TIME_FORMAT = SimpleDateFormat("MM-dd HH:mm", Locale.getDefault())
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun EventsScreen(onOpenEvent: (EventItem) -> Unit, onOpenSettings: () -> Unit, modifier: Modifier = Modifier) {
+fun EventsScreen(onOpenEvent: (Int, List<EventItem>) -> Unit, onOpenSettings: () -> Unit, modifier: Modifier = Modifier) {
     val cameras by FrigateRepository.cameras.collectAsState()
     val loggedIn by FrigateRepository.loggedIn.collectAsState()
     var cameraFilter by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -185,8 +186,8 @@ fun EventsScreen(onOpenEvent: (EventItem) -> Unit, onOpenSettings: () -> Unit, m
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                items(events, key = { it.id }) { event ->
-                    Card(onClick = { onOpenEvent(event) }) {
+                itemsIndexed(events, key = { _, e -> e.id }) { index, event ->
+                    Card(onClick = { onOpenEvent(index, events) }) {
                         Column {
                             val request = ImageRequest.Builder(LocalContext.current)
                                 .data(FrigateClient.thumbnailUrl(event.id))
