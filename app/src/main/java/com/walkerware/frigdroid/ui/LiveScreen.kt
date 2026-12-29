@@ -110,11 +110,12 @@ fun LiveScreen(onOpenCamera: (com.walkerware.frigdroid.data.LiveSource) -> Unit,
                     }) {
                         Box {
                             if (!frameFailed) {
-                                val thumbUrl = if (useFrame) {
-                                    FrigateClient.go2rtcFrameUrl(stream) + "?t=" + tick
+                                val baseUrl = if (useFrame) {
+                                    FrigateClient.go2rtcFrameUrl(stream)
                                 } else {
-                                    FrigateClient.latestUrl(camera!!) + "?t=" + tick
+                                    FrigateClient.latestUrl(camera!!)
                                 }
+                                val thumbUrl = baseUrl + (if ('?' in baseUrl) "&" else "?") + "t=" + tick
                                 val request = ImageRequest.Builder(LocalContext.current)
                                     .data(thumbUrl)
                                     .crossfade(true)

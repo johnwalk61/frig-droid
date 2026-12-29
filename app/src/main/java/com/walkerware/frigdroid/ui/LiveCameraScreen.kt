@@ -200,25 +200,45 @@ fun LiveCameraScreen(source: LiveSource, onBack: () -> Unit) {
 @Composable
 private fun RtspPlayer(url: String, modifier: Modifier = Modifier) {
     val context = LocalContext.current
+    var error by remember(url) { mutableStateOf<String?>(null) }
     val player = remember(url) {
         ExoPlayer.Builder(context).build().apply {
             setMediaSource(RtspMediaSource.Factory().createMediaSource(MediaItem.fromUri(url)))
             prepare()
             playWhenReady = true
+            addListener(object : androidx.media3.common.Player.Listener {
+                override fun onPlayerError(e: androidx.media3.common.PlaybackException) {
+                    error = e.message
+                }
+            })
         }
     }
     DisposableEffect(url) {
         onDispose { player.release() }
     }
-    AndroidView(
-        factory = { ctx ->
-            PlayerView(ctx).apply {
-                setPlayer(player)
-                useController = false
-            }
-        },
-        modifier = modifier,
-    )
+    Box(modifier) {
+        AndroidView(
+            factory = { ctx ->
+                PlayerView(ctx).apply {
+                    setPlayer(player)
+                    useController = false
+                }
+            },
+            modifier = Modifier.fillMaxSize(),
+        )
+        error?.let {
+            Text(
+                it,
+                color = Color.White,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(14.dp)
+                    .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            )
+        }
+    }
 }
 
 private fun findMarker(bytes: ByteArray, from: Int, start: Boolean): Int {
