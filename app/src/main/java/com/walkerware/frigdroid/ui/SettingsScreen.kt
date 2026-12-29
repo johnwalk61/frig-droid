@@ -53,6 +53,7 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(stringResource(R.string.tab_settings), style = MaterialTheme.typography.headlineMedium)
+        UpdateCard()
         OutlinedTextField(
             value = url,
             onValueChange = { url = it },
