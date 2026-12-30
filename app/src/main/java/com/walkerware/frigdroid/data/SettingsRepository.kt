@@ -85,20 +85,36 @@ class SettingsRepository(context: Context) {
         return updated
     }
 
-    /** Imports RTSP URLs (one per line), naming them Cam1, Cam2, ... continuing
-     *  after the highest existing CamN so re-imports never reuse a name.
-     *  URLs already present are skipped. Returns how many were added. */
+    /** Imports RTSP URLs (one per line). A preceding `# name` comment names
+     *  the next feed (as written by Export); otherwise feeds are named
+     *  Cam1, Cam2, ... continuing after the highest existing CamN so
+     *  re-imports never reuse a name. Duplicate URLs are skipped.
+     *  Returns how many were added. */
     fun importRtspLines(lines: List<String>): Int {
         val existingUrls = _customCameras.value.map { it.url }.toSet()
+        val takenNames = _customCameras.value.map { it.name }.toMutableSet()
         val camNumber = Regex("^Cam(\\d+)$")
         var next = (_customCameras.value.mapNotNull { camNumber.matchEntire(it.name)?.groupValues?.get(1)?.toIntOrNull() }.maxOrNull() ?: 0) + 1
         val added = mutableListOf<CustomCamera>()
+        var pendingName: String? = null
         for (raw in lines) {
-            val url = raw.trim().trimEnd('\r')
-            if (url.isEmpty() || url.startsWith("#") || !url.startsWith("rtsp://")) continue
-            if (url in existingUrls) continue
-            added += CustomCamera("Cam$next", url)
-            next++
+            val line = raw.trim().trimEnd('\r')
+            if (line.startsWith("#")) {
+                pendingName = line.removePrefix("#").trim().takeIf { it.isNotEmpty() }
+                continue
+            }
+            if (line.isEmpty() || !line.startsWith("rtsp://")) continue
+            if (line in existingUrls) {
+                pendingName = null
+                continue
+            }
+            val name = pendingName?.takeIf { it !in takenNames } ?: run {
+                while ("Cam$next" in takenNames) next++
+                "Cam$next".also { next++ }
+            }
+            pendingName = null
+            takenNames.add(name)
+            added += CustomCamera(name, line)
         }
         if (added.isEmpty()) return 0
         saveCustomCameras((_customCameras.value + added).sortedBy { it.name.lowercase() })

@@ -65,7 +65,8 @@ fun SettingsScreen(modifier: Modifier = Modifier, onOpenGallery: () -> Unit = {}
             scope.launch {
                 val ok = withContext(Dispatchers.IO) {
                     runCatching {
-                        val lines = customCameras.sortedBy { it.name.lowercase() }.joinToString("\n") { it.url }
+                        val lines = customCameras.sortedBy { it.name.lowercase() }
+                            .joinToString("\n") { "# ${it.name}\n${it.url}" }
                         context.contentResolver.openOutputStream(uri)?.use { it.write((lines + "\n").toByteArray()) }
                         true
                     }.getOrDefault(false)
