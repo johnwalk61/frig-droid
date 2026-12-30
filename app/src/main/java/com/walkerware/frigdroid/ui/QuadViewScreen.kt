@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.IconButton
@@ -157,13 +158,34 @@ private fun QuadTile(name: String, camera: String?, camEnabled: Boolean, tick: I
                     .diskCachePolicy(CachePolicy.DISABLED)
                     .memoryCachePolicy(CachePolicy.ENABLED)
                     .build()
+                var loading by remember(name, tick) { mutableStateOf(true) }
                 AsyncImage(
                     model = request,
                     contentDescription = name,
                     contentScale = ContentScale.Crop,
-                    onError = { if (useFrame) frameFailed = true else useFrame = true },
+                    onLoading = { loading = true },
+                    onSuccess = { loading = false },
+                    onError = {
+                        loading = false
+                        if (useFrame) frameFailed = true else useFrame = true
+                    },
                     modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp)),
                 )
+                if (loading) {
+                    Box(
+                        Modifier
+                            .align(Alignment.Center)
+                            .clip(androidx.compose.foundation.shape.CircleShape)
+                            .background(Color.Black.copy(alpha = 0.45f))
+                            .padding(10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        androidx.compose.material3.CircularProgressIndicator(
+                            Modifier.size(28.dp),
+                            color = Color.White,
+                        )
+                    }
+                }
             } else {
                 Box(
                     Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant),

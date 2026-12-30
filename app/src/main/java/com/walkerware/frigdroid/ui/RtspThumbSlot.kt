@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -18,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -49,15 +51,22 @@ fun RtspThumbContent(url: String, name: String, showLabel: Boolean, modifier: Mo
 
     LaunchedEffect(url, playing) {
         if (playing) {
-            delay(1500)
-            val bmp = videoView?.let { captureViewBitmap(it, 480, 270) }
+            // First frame can lag the Playing event (network caching +
+            // connect), so retry a few times before giving up this visit.
+            var bmp: android.graphics.Bitmap? = null
+            var attempt = 0
+            while (bmp == null && attempt < 3) {
+                delay(1500)
+                bmp = videoView?.let { captureViewBitmap(it, 480, 270) }
+                attempt++
+            }
             if (bmp != null) {
                 // Cache-busting query so Coil reloads the refreshed file.
                 thumbUri = saveThumb(context, url, bmp)?.let {
                     Uri.parse(it.toString() + "?v=" + System.currentTimeMillis())
                 }
+                grabbedThisLaunch.add(url)
             }
-            grabbedThisLaunch.add(url)
             needsGrab = false
             playing = false
         }
@@ -82,7 +91,14 @@ fun RtspThumbContent(url: String, name: String, showLabel: Boolean, modifier: Mo
                 Modifier.align(Alignment.Center),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text("▶", style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.secondary)
+                if (needsGrab) {
+                    androidx.compose.material3.CircularProgressIndicator(
+                        Modifier.size(28.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    Text("▶", style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.secondary)
+                }
                 Text(name, style = MaterialTheme.typography.labelLarge)
                 Text(
                     stringResource(R.string.rtsp_badge),
@@ -110,6 +126,50 @@ fun RtspThumbContent(url: String, name: String, showLabel: Boolean, modifier: Mo
                     .padding(horizontal = 8.dp, vertical = 3.dp),
             ) {
                 Text(name, style = MaterialTheme.typography.labelLarge, color = Color.White)
+            }
+        }
+        if (thumb != null) {
+            val stampText = remember(thumb) {
+                val f = com.walkerware.frigdroid.data.thumbCacheFile(context, url)
+                if (f.exists()) {
+                    val cal = java.util.Calendar.getInstance().apply { timeInMillis = f.lastModified() }
+                    val now = java.util.Calendar.getInstance()
+                    val pattern = if (
+                        cal.get(java.util.Calendar.YEAR) == now.get(java.util.Calendar.YEAR) &&
+                        cal.get(java.util.Calendar.DAY_OF_YEAR) == now.get(java.util.Calendar.DAY_OF_YEAR)
+                    ) "HH:mm" else "MMM d HH:mm"
+                    java.text.SimpleDateFormat(pattern, java.util.Locale.getDefault()).format(cal.time)
+                } else {
+                    null
+                }
+            }
+            if (stampText != null || needsGrab) {
+                Box(
+                    Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(6.dp)
+                        .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                ) {
+                    if (needsGrab) {
+                        androidx.compose.foundation.layout.Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            androidx.compose.material3.CircularProgressIndicator(
+                                Modifier.size(12.dp),
+                                color = Color.White,
+                                strokeWidth = 2.dp,
+                            )
+                            Text(
+                                " Refreshing…",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White,
+                            )
+                        }
+                    } else if (stampText != null) {
+                        Text(stampText, style = MaterialTheme.typography.labelSmall, color = Color.White)
+                    }
+                }
             }
         }
     }

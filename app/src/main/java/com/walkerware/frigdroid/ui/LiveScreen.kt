@@ -13,12 +13,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
@@ -163,15 +165,34 @@ fun LiveScreen(onOpenCamera: (com.walkerware.frigdroid.data.LiveSource) -> Unit,
                                     .diskCachePolicy(CachePolicy.DISABLED)
                                     .memoryCachePolicy(CachePolicy.ENABLED)
                                     .build()
+                                var loading by remember(stream, tick) { mutableStateOf(true) }
                                 AsyncImage(
                                     model = request,
                                     contentDescription = stream,
                                     contentScale = ContentScale.Crop,
+                                    onLoading = { loading = true },
+                                    onSuccess = { loading = false },
                                     onError = {
+                                        loading = false
                                         if (useFrame) frameFailed = true else useFrame = true
                                     },
                                     modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)),
                                 )
+                                if (loading) {
+                                    Box(
+                                        Modifier
+                                            .align(Alignment.Center)
+                                            .clip(androidx.compose.foundation.shape.CircleShape)
+                                            .background(Color.Black.copy(alpha = 0.45f))
+                                            .padding(10.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        CircularProgressIndicator(
+                                            Modifier.size(28.dp),
+                                            color = Color.White,
+                                        )
+                                    }
+                                }
                             } else {
                                 Box(
                                     Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(MaterialTheme.colorScheme.surfaceVariant),
