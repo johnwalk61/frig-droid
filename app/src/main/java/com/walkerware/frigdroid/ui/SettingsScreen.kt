@@ -1,5 +1,8 @@
 package com.walkerware.frigdroid.ui
 
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -30,7 +34,9 @@ import androidx.compose.ui.unit.dp
 import com.walkerware.frigdroid.R
 import com.walkerware.frigdroid.data.FrigateClient
 import com.walkerware.frigdroid.data.FrigateRepository
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun SettingsScreen(modifier: Modifier = Modifier, onOpenGallery: () -> Unit = {}) {
@@ -53,6 +59,24 @@ fun SettingsScreen(modifier: Modifier = Modifier, onOpenGallery: () -> Unit = {}
     var customName by remember { mutableStateOf("") }
     var customUrl by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val count = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readLines() }
+                            ?.let { FrigateClient.settingsRepo.importRtspLines(it) } ?: 0
+                    }.getOrDefault(0)
+                }
+                Toast.makeText(
+                    context,
+                    if (count > 0) "Imported $count camera(s)" else "No new cameras found",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
+    }
 
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -186,6 +210,12 @@ fun SettingsScreen(modifier: Modifier = Modifier, onOpenGallery: () -> Unit = {}
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text(stringResource(R.string.settings_add_camera))
+        }
+        OutlinedButton(
+            onClick = { importLauncher.launch(arrayOf("text/plain", "*/*")) },
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(stringResource(R.string.action_import_rtsp))
         }
         Text(
             stringResource(R.string.settings_live_columns),

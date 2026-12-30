@@ -85,6 +85,26 @@ class SettingsRepository(context: Context) {
         return updated
     }
 
+    /** Imports RTSP URLs (one per line), naming them Cam1, Cam2, ... continuing
+     *  after the highest existing CamN so re-imports never reuse a name.
+     *  URLs already present are skipped. Returns how many were added. */
+    fun importRtspLines(lines: List<String>): Int {
+        val existingUrls = _customCameras.value.map { it.url }.toSet()
+        val camNumber = Regex("^Cam(\\d+)$")
+        var next = (_customCameras.value.mapNotNull { camNumber.matchEntire(it.name)?.groupValues?.get(1)?.toIntOrNull() }.maxOrNull() ?: 0) + 1
+        val added = mutableListOf<CustomCamera>()
+        for (raw in lines) {
+            val url = raw.trim().trimEnd('\r')
+            if (url.isEmpty() || url.startsWith("#") || !url.startsWith("rtsp://")) continue
+            if (url in existingUrls) continue
+            added += CustomCamera("Cam$next", url)
+            next++
+        }
+        if (added.isEmpty()) return 0
+        saveCustomCameras((_customCameras.value + added).sortedBy { it.name.lowercase() })
+        return added.size
+    }
+
     fun removeCustomCamera(name: String): List<CustomCamera> {
         val updated = _customCameras.value.filterNot { it.name == name }
         saveCustomCameras(updated)
