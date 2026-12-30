@@ -47,7 +47,23 @@ fun RtspThumbContent(url: String, name: String, showLabel: Boolean, modifier: Mo
         mutableStateOf(refreshKey > 0 || (!isThumbFresh(context, url) && url !in grabbedThisLaunch))
     }
     var playing by remember(url) { mutableStateOf(false) }
-    var videoView by remember(url) { mutableStateOf<View?>(null) }
+    var videoView by remember(url, refreshKey) { mutableStateOf<View?>(null) }
+    // Grab time shown in the pill. Set explicitly only AFTER a capture is
+    // saved (or re-read from disk when a grab finishes), never derived
+    // from a remember that can be computed before the capture lands.
+    var grabMs by remember(url) {
+        mutableStateOf<Long?>(
+            com.walkerware.frigdroid.data.thumbCacheFile(context, url)
+                .takeIf { it.exists() }?.lastModified()
+        )
+    }
+
+    LaunchedEffect(needsGrab) {
+        if (!needsGrab) {
+            val f = com.walkerware.frigdroid.data.thumbCacheFile(context, url)
+            if (f.exists()) grabMs = f.lastModified()
+        }
+    }
 
     LaunchedEffect(url, playing) {
         if (playing) {
@@ -55,15 +71,21 @@ fun RtspThumbContent(url: String, name: String, showLabel: Boolean, modifier: Mo
             // connect), so retry a few times before giving up this visit.
             var bmp: android.graphics.Bitmap? = null
             var attempt = 0
-            while (bmp == null && attempt < 3) {
+            while (bmp == null && attempt < 6) {
                 delay(1500)
                 bmp = videoView?.let { captureViewBitmap(it, 480, 270) }
                 attempt++
             }
             if (bmp != null) {
                 // Cache-busting query so Coil reloads the refreshed file.
-                thumbUri = saveThumb(context, url, bmp)?.let {
+                val saved = saveThumb(context, url, bmp)
+                thumbUri = saved?.let {
                     Uri.parse(it.toString() + "?v=" + System.currentTimeMillis())
+                }
+                if (saved != null) {
+                    // Pill time updates only now that the capture is saved.
+                    grabMs = com.walkerware.frigdroid.data.thumbCacheFile(context, url)
+                        .lastModified().takeIf { it > 0 } ?: System.currentTimeMillis()
                 }
                 grabbedThisLaunch.add(url)
             }
@@ -129,19 +151,14 @@ fun RtspThumbContent(url: String, name: String, showLabel: Boolean, modifier: Mo
             }
         }
         if (thumb != null) {
-            val stampText = remember(thumb) {
-                val f = com.walkerware.frigdroid.data.thumbCacheFile(context, url)
-                if (f.exists()) {
-                    val cal = java.util.Calendar.getInstance().apply { timeInMillis = f.lastModified() }
-                    val now = java.util.Calendar.getInstance()
-                    val pattern = if (
-                        cal.get(java.util.Calendar.YEAR) == now.get(java.util.Calendar.YEAR) &&
-                        cal.get(java.util.Calendar.DAY_OF_YEAR) == now.get(java.util.Calendar.DAY_OF_YEAR)
-                    ) "HH:mm" else "MMM d HH:mm"
-                    java.text.SimpleDateFormat(pattern, java.util.Locale.getDefault()).format(cal.time)
-                } else {
-                    null
-                }
+            val stampText = grabMs?.let { ms ->
+                val cal = java.util.Calendar.getInstance().apply { timeInMillis = ms }
+                val now = java.util.Calendar.getInstance()
+                val pattern = if (
+                    cal.get(java.util.Calendar.YEAR) == now.get(java.util.Calendar.YEAR) &&
+                    cal.get(java.util.Calendar.DAY_OF_YEAR) == now.get(java.util.Calendar.DAY_OF_YEAR)
+                ) "HH:mm" else "MMM d HH:mm"
+                java.text.SimpleDateFormat(pattern, java.util.Locale.getDefault()).format(cal.time)
             }
             if (stampText != null || needsGrab) {
                 Box(
