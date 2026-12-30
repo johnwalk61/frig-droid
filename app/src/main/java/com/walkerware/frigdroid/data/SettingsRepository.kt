@@ -105,6 +105,25 @@ class SettingsRepository(context: Context) {
         return added.size
     }
 
+    /** Renames a custom camera, migrating its hidden flag. False when the
+     *  new name is blank, unchanged, or already taken. */
+    fun renameCustomCamera(oldName: String, newName: String): Boolean {
+        val clean = newName.trim()
+        if (clean.isEmpty() || clean == oldName) return false
+        val current = _customCameras.value
+        if (current.any { it.name == clean }) return false
+        val updated = current.map { if (it.name == oldName) it.copy(name = clean) else it }
+            .sortedBy { it.name.lowercase() }
+        saveCustomCameras(updated)
+        val hidden = _hiddenLiveSources.value
+        if (oldName in hidden) {
+            val newHidden = (hidden - oldName) + clean
+            prefs.edit().putStringSet(KEY_HIDDEN_LIVE, newHidden).apply()
+            _hiddenLiveSources.value = newHidden
+        }
+        return true
+    }
+
     fun removeCustomCamera(name: String): List<CustomCamera> {
         val updated = _customCameras.value.filterNot { it.name == name }
         saveCustomCameras(updated)

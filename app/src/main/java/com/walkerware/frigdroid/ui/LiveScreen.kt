@@ -1,6 +1,8 @@
 package com.walkerware.frigdroid.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,10 +17,14 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -26,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,7 +50,9 @@ import com.walkerware.frigdroid.data.CustomCamera
 import com.walkerware.frigdroid.data.FrigateClient
 import com.walkerware.frigdroid.data.FrigateRepository
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun LiveScreen(onOpenCamera: (com.walkerware.frigdroid.data.LiveSource) -> Unit, onOpenSettings: () -> Unit, modifier: Modifier = Modifier, onOpenQuad: () -> Unit = {}) {
     val cameras by FrigateRepository.cameras.collectAsState()
@@ -59,6 +68,10 @@ fun LiveScreen(onOpenCamera: (com.walkerware.frigdroid.data.LiveSource) -> Unit,
     }
     val loggedIn by FrigateRepository.loggedIn.collectAsState()
     var tick by remember { mutableIntStateOf(0) }
+    var refreshing by remember { mutableStateOf(false) }
+    var refreshKey by remember { mutableIntStateOf(0) }
+    var menuTarget by remember { mutableStateOf<CameraMenuTarget?>(null) }
+    val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
         FrigateRepository.refreshCameras()
@@ -95,6 +108,19 @@ fun LiveScreen(onOpenCamera: (com.walkerware.frigdroid.data.LiveSource) -> Unit,
                 }
             }
         } else {
+            PullToRefreshBox(
+                isRefreshing = refreshing,
+                onRefresh = {
+                    scope.launch {
+                        refreshing = true
+                        tick++
+                        refreshKey++
+                        FrigateRepository.refreshCameras()
+                        refreshing = false
+                    }
+                },
+                modifier = Modifier.fillMaxSize(),
+            ) {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(FrigateClient.settingsRepo.liveColumns.coerceIn(1, 2)),
                 contentPadding = PaddingValues(bottom = 16.dp),
@@ -107,17 +133,22 @@ fun LiveScreen(onOpenCamera: (com.walkerware.frigdroid.data.LiveSource) -> Unit,
                     val camEnabled = camera?.let { FrigateRepository.cameraEnabled.value[it] } ?: true
                     var useFrame by remember(stream) { mutableStateOf(camera == null || !camEnabled) }
                     var frameFailed by remember(stream) { mutableStateOf(false) }
-                    Card(onClick = {
-                        if (camera != null && camEnabled) {
-                            onOpenCamera(com.walkerware.frigdroid.data.LiveSource.Frigate(camera))
-                        } else {
-                            onOpenCamera(
-                                com.walkerware.frigdroid.data.LiveSource.Rtsp(
-                                    CustomCamera(stream, FrigateClient.rtspRelayUrl(stream))
-                                )
-                            )
-                        }
-                    }) {
+                    Card(
+                        modifier = Modifier.combinedClickable(
+                            onClick = {
+                                if (camera != null && camEnabled) {
+                                    onOpenCamera(com.walkerware.frigdroid.data.LiveSource.Frigate(camera))
+                                } else {
+                                    onOpenCamera(
+                                        com.walkerware.frigdroid.data.LiveSource.Rtsp(
+                                            CustomCamera(stream, FrigateClient.rtspRelayUrl(stream))
+                                        )
+                                    )
+                                }
+                            },
+                            onLongClick = { menuTarget = CameraMenuTarget.Stream(stream) },
+                        ),
+                    ) {
                         Box {
                             if (!frameFailed) {
                                 val baseUrl = if (useFrame) {
@@ -171,16 +202,81 @@ fun LiveScreen(onOpenCamera: (com.walkerware.frigdroid.data.LiveSource) -> Unit,
                     }
                 }
                 items(customCameras.filterNot { it.name in hiddenLive }, key = { "rtsp:" + it.name }) { cam ->
-                    Card(onClick = { onOpenCamera(com.walkerware.frigdroid.data.LiveSource.Rtsp(cam)) }) {
+                    Card(
+                        modifier = Modifier.combinedClickable(
+                            onClick = { onOpenCamera(com.walkerware.frigdroid.data.LiveSource.Rtsp(cam)) },
+                            onLongClick = { menuTarget = CameraMenuTarget.Custom(cam) },
+                        ),
+                    ) {
                         RtspThumbContent(
                             url = cam.url,
                             name = cam.name,
                             showLabel = !FrigateClient.settingsRepo.hideLiveLabels,
                             modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+                            refreshKey = refreshKey,
                         )
                     }
                 }
             }
+            }
         }
     }
+
+    menuTarget?.let { target ->
+        val targetName = when (target) {
+            is CameraMenuTarget.Stream -> target.name
+            is CameraMenuTarget.Custom -> target.cam.name
+        }
+        var renameText by remember(target) { mutableStateOf(targetName) }
+        var confirmDelete by remember(target) { mutableStateOf(false) }
+        AlertDialog(
+            onDismissRequest = { menuTarget = null },
+            title = { Text(targetName) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (target is CameraMenuTarget.Custom) {
+                        OutlinedTextField(
+                            value = renameText,
+                            onValueChange = { renameText = it },
+                            label = { Text(stringResource(R.string.action_rename)) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        TextButton(onClick = {
+                            if (FrigateClient.settingsRepo.renameCustomCamera(target.cam.name, renameText)) {
+                                menuTarget = null
+                            }
+                        }) { Text(stringResource(R.string.action_save)) }
+                    }
+                    TextButton(onClick = {
+                        FrigateClient.settingsRepo.setLiveSourceHidden(targetName, true)
+                        menuTarget = null
+                    }) { Text(stringResource(R.string.menu_hide)) }
+                    if (target is CameraMenuTarget.Custom) {
+                        if (!confirmDelete) {
+                            TextButton(onClick = { confirmDelete = true }) {
+                                Text(stringResource(R.string.gallery_delete), color = MaterialTheme.colorScheme.error)
+                            }
+                        } else {
+                            TextButton(onClick = {
+                                FrigateClient.settingsRepo.removeCustomCamera(target.cam.name)
+                                menuTarget = null
+                            }) {
+                                Text(stringResource(R.string.menu_delete_confirm), color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { menuTarget = null }) { Text(stringResource(R.string.action_back)) }
+            },
+        )
+    }
+}
+
+private sealed interface CameraMenuTarget {
+    data class Stream(val name: String) : CameraMenuTarget
+    data class Custom(val cam: CustomCamera) : CameraMenuTarget
 }

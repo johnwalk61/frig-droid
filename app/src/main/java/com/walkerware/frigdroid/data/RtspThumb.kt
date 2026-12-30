@@ -19,9 +19,16 @@ private val processStartMs = System.currentTimeMillis()
 fun thumbCacheFile(context: Context, url: String): File =
     File(context.cacheDir, "rtspthumb_${url.hashCode()}.jpg")
 
-fun freshThumbUri(context: Context, url: String): Uri? {
+/** Any cached thumbnail for this feed (shown immediately, even if stale). */
+fun existingThumbUri(context: Context, url: String): Uri? {
     val file = thumbCacheFile(context, url)
-    return if (file.exists() && file.lastModified() > processStartMs) Uri.fromFile(file) else null
+    return if (file.exists()) Uri.fromFile(file) else null
+}
+
+/** True when the cached thumbnail was grabbed during this app launch. */
+fun isThumbFresh(context: Context, url: String): Boolean {
+    val file = thumbCacheFile(context, url)
+    return file.exists() && file.lastModified() > processStartMs
 }
 
 fun saveThumbFile(context: Context, url: String, src: File): Uri? {

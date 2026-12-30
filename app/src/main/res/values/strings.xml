@@ -45,6 +45,10 @@
     <string name="action_import_rtsp">Import RTSP list</string>
     <string name="action_export_rtsp">Export RTSP list</string>
     <string name="action_remove">Remove</string>
+    <string name="action_rename">Rename</string>
+    <string name="action_save">Save</string>
+    <string name="menu_hide">Hide from Live</string>
+    <string name="menu_delete_confirm">Confirm delete</string>
     <string name="event_prev">Prev</string>
     <string name="event_next">Next</string>
     <string name="action_mute">Mute</string>
