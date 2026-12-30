@@ -1,19 +1,35 @@
 package com.walkerware.frigdroid.ui
 
+import android.content.Intent
+import android.net.Uri
 import android.widget.Toast
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.toShape
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
@@ -26,6 +42,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
@@ -34,10 +53,12 @@ import androidx.compose.ui.unit.dp
 import com.walkerware.frigdroid.R
 import com.walkerware.frigdroid.data.FrigateClient
 import com.walkerware.frigdroid.data.FrigateRepository
+import com.walkerware.frigdroid.data.UpdateChecker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SettingsScreen(modifier: Modifier = Modifier, onOpenGallery: () -> Unit = {}) {
     val initial = FrigateClient.settingsRepo.current()
@@ -350,6 +371,72 @@ fun SettingsScreen(modifier: Modifier = Modifier, onOpenGallery: () -> Unit = {}
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(stringResource(R.string.settings_logout))
+            }
+        }
+
+        Spacer(Modifier.height(20.dp))
+        val frigVersion = remember(context) { UpdateChecker.installedVersion(context) }
+        val frigTagline = remember {
+            val synonyms = listOf("awesome", "brilliant", "fantastic", "superb", "ace", "neat", "sweet", "stellar", "classy", "wonderful")
+            "FrigDroid is really ${synonyms.random()}"
+        }
+        Box(Modifier.fillMaxWidth(), contentAlignment = androidx.compose.ui.Alignment.Center) {
+            Text("FrigDroid v$frigVersion", style = MaterialTheme.typography.headlineMedium)
+        }
+        Box(Modifier.fillMaxWidth(), contentAlignment = androidx.compose.ui.Alignment.Center) {
+            Text(frigTagline, style = MaterialTheme.typography.bodyMedium)
+        }
+        val infiniteTransition = rememberInfiniteTransition(label = "frig_about_rotation")
+        val rotationDegrees by infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 30000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "frig_about_cookie_rotation",
+        )
+        Box(Modifier.fillMaxWidth(), contentAlignment = androidx.compose.ui.Alignment.Center) {
+            Box(
+                modifier = Modifier
+                    .size(180.dp)
+                    .graphicsLayer { rotationZ = rotationDegrees }
+                    .clip(MaterialShapes.Cookie12Sided.toShape())
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = androidx.compose.ui.Alignment.Center,
+            ) {
+                Image(
+                    painter = androidx.compose.ui.res.painterResource(id = R.drawable.about_walker),
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .size(180.dp)
+                        .graphicsLayer { rotationZ = -rotationDegrees },
+                )
+            }
+        }
+        Box(Modifier.fillMaxWidth(), contentAlignment = androidx.compose.ui.Alignment.Center) {
+            Text("Developed by John Walker", style = MaterialTheme.typography.titleMedium)
+        }
+        androidx.compose.foundation.layout.Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            OutlinedButton(
+                onClick = {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/johnwalk61/walker-climate/releases")))
+                },
+                modifier = Modifier.weight(1f),
+            ) {
+                Text("Walker Climate")
+            }
+            OutlinedButton(
+                onClick = {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/johnwalk61/walker-capsule/releases")))
+                },
+                modifier = Modifier.weight(1f),
+            ) {
+                Text("Walker Capsule")
             }
         }
     }
