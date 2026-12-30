@@ -192,7 +192,7 @@ fun LiveCameraScreen(source: LiveSource, onBack: () -> Unit, onOpenRecordings: (
                 fetchFrameBitmap(FrigateClient.go2rtcFrameUrl(relay))
             } else {
                 val tv = playerTextureView ?: playerVideoLayout?.let { findTextureView(it) }
-                val bmp = tv?.let { runCatching { it.getBitmap(854, 480) }.getOrNull() }
+                val bmp = tv?.let { runCatching { it.getBitmap() }.getOrNull() }
                     ?: playerVideoLayout?.let { com.walkerware.frigdroid.data.captureViewBitmap(it, 854, 480) }
                 if (bmp != null) {
                     // Cache as the grid tile thumbnail (refreshed each launch).

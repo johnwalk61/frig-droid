@@ -67,7 +67,7 @@ private fun findSurfaceView(view: View): android.view.SurfaceView? {
  *  into a scaled bitmap. Null on any failure. */
 suspend fun captureViewBitmap(view: View, width: Int, height: Int): Bitmap? {
     findTextureView(view)?.let { tv ->
-        runCatching { tv.getBitmap(width, height) }.getOrNull()?.let { return it }
+        runCatching { tv.getBitmap() }.getOrNull()?.let { return scaleProportional(it, width) }
     }
     val surfaceView = findSurfaceView(view) ?: return null
     if (surfaceView.width == 0 || surfaceView.height == 0) return null
@@ -82,8 +82,14 @@ suspend fun captureViewBitmap(view: View, width: Int, height: Int): Bitmap? {
         }
     }
     if (result != PixelCopy.SUCCESS) return null
-    return if (bmp.width == width && bmp.height == height) bmp
-    else Bitmap.createScaledBitmap(bmp, width, height, true).also { if (it !== bmp) bmp.recycle() }
+    return scaleProportional(bmp, width)
+}
+
+private fun scaleProportional(src: Bitmap, targetWidth: Int): Bitmap {
+    if (src.width <= targetWidth) return src
+    val targetHeight = (src.height * targetWidth / src.width).coerceAtLeast(1)
+    return Bitmap.createScaledBitmap(src, targetWidth, targetHeight, true)
+        .also { if (it !== src) src.recycle() }
 }
 
 fun saveThumb(context: Context, url: String, bitmap: Bitmap): Uri? {
