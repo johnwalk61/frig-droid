@@ -13,6 +13,10 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 
 private val processStartMs = System.currentTimeMillis()
 
+/** Feeds already grabbed/attempted this launch — scroll re-entry must not
+ *  re-grab (that caused tile redraw flicker while scrolling). */
+val grabbedThisLaunch: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
 /** On-disk thumbnail cache for custom RTSP tiles. Frames are grabbed
  *  from a hidden VLC player (see RtspThumbSlot); cache is valid for the
  *  current app launch and refreshed on the next launch. */

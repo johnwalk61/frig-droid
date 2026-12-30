@@ -25,8 +25,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.walkerware.frigdroid.R
+import coil.request.ImageRequest
 import com.walkerware.frigdroid.data.captureViewBitmap
 import com.walkerware.frigdroid.data.existingThumbUri
+import com.walkerware.frigdroid.data.grabbedThisLaunch
 import com.walkerware.frigdroid.data.isThumbFresh
 import com.walkerware.frigdroid.data.saveThumb
 import kotlinx.coroutines.delay
@@ -39,7 +41,9 @@ import kotlinx.coroutines.delay
 fun RtspThumbContent(url: String, name: String, showLabel: Boolean, modifier: Modifier = Modifier, refreshKey: Int = 0) {
     val context = LocalContext.current
     var thumbUri by remember(url) { mutableStateOf<Uri?>(existingThumbUri(context, url)) }
-    var needsGrab by remember(url, refreshKey) { mutableStateOf(!isThumbFresh(context, url)) }
+    var needsGrab by remember(url, refreshKey) {
+        mutableStateOf(refreshKey > 0 || (!isThumbFresh(context, url) && url !in grabbedThisLaunch))
+    }
     var playing by remember(url) { mutableStateOf(false) }
     var videoView by remember(url) { mutableStateOf<View?>(null) }
 
@@ -53,6 +57,7 @@ fun RtspThumbContent(url: String, name: String, showLabel: Boolean, modifier: Mo
                     Uri.parse(it.toString() + "?v=" + System.currentTimeMillis())
                 }
             }
+            grabbedThisLaunch.add(url)
             needsGrab = false
             playing = false
         }
@@ -62,7 +67,12 @@ fun RtspThumbContent(url: String, name: String, showLabel: Boolean, modifier: Mo
         val thumb = thumbUri
         if (thumb != null) {
             AsyncImage(
-                model = thumb,
+                model = remember(thumb) {
+                    ImageRequest.Builder(context)
+                        .data(thumb)
+                        .crossfade(false)
+                        .build()
+                },
                 contentDescription = name,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
