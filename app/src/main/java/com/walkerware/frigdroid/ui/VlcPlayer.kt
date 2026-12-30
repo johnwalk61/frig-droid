@@ -22,14 +22,26 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import android.view.View
+import android.view.ViewGroup
 import org.videolan.libvlc.LibVLC
 import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
 
+internal fun findTextureView(view: View): android.view.TextureView? {
+    if (view is android.view.TextureView) return view
+    if (view is ViewGroup) {
+        for (i in 0 until view.childCount) {
+            findTextureView(view.getChildAt(i))?.let { return it }
+        }
+    }
+    return null
+}
+
 /** libVLC-based RTSP playback for custom/public feeds whose servers reject
  *  Media3's RTSP SETUP (400) or hang on UDP. Relay streams keep ExoPlayer. */
 @Composable
-fun VlcRtspPlayer(url: String, modifier: Modifier = Modifier, muted: Boolean = false, onTextureView: (android.view.TextureView?) -> Unit = {}) {
+fun VlcRtspPlayer(url: String, modifier: Modifier = Modifier, muted: Boolean = false, onTextureView: (android.view.TextureView?) -> Unit = {}, onPlaying: () -> Unit = {}, mediaOptions: List<String> = emptyList(), onVideoLayout: (View?) -> Unit = {}) {
     val context = LocalContext.current
     var error by remember(url) { mutableStateOf<String?>(null) }
     val libVlc = remember(url) { LibVLC(context, ArrayList<String>()) }
@@ -40,10 +52,14 @@ fun VlcRtspPlayer(url: String, modifier: Modifier = Modifier, muted: Boolean = f
         media.setHWDecoderEnabled(true, true)
         media.addOption(":network-caching=1500")
         media.addOption(":rtsp-tcp")
+        mediaOptions.forEach { media.addOption(it) }
         mediaPlayer.setEventListener { event ->
             when (event.type) {
                 MediaPlayer.Event.EncounteredError -> error = "Stream error"
-                MediaPlayer.Event.Playing -> error = null
+                MediaPlayer.Event.Playing -> {
+                    error = null
+                    onPlaying()
+                }
             }
         }
         mediaPlayer.setMedia(media)
@@ -68,7 +84,8 @@ fun VlcRtspPlayer(url: String, modifier: Modifier = Modifier, muted: Boolean = f
                     mediaPlayer.attachViews(layout, null, false, false)
                     attachedPlayer = mediaPlayer
                 }
-                onTextureView(layout.getChildAt(0) as? android.view.TextureView)
+                onTextureView(findTextureView(layout))
+                onVideoLayout(layout)
             },
             modifier = Modifier.fillMaxSize(),
         )

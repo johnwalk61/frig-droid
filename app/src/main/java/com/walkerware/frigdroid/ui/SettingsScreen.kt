@@ -60,6 +60,20 @@ fun SettingsScreen(modifier: Modifier = Modifier, onOpenGallery: () -> Unit = {}
     var customUrl by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val lines = customCameras.sortedBy { it.name.lowercase() }.joinToString("\n") { it.url }
+                        context.contentResolver.openOutputStream(uri)?.use { it.write((lines + "\n").toByteArray()) }
+                        true
+                    }.getOrDefault(false)
+                }
+                Toast.makeText(context, if (ok) "Exported" else "Export failed", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             scope.launch {
@@ -178,6 +192,12 @@ fun SettingsScreen(modifier: Modifier = Modifier, onOpenGallery: () -> Unit = {}
                         maxLines = 1,
                     )
                 }
+                Switch(
+                    checked = cam.name !in hiddenLive,
+                    onCheckedChange = { shown ->
+                        FrigateClient.settingsRepo.setLiveSourceHidden(cam.name, !shown)
+                    },
+                )
                 androidx.compose.material3.TextButton(onClick = {
                     FrigateClient.settingsRepo.removeCustomCamera(cam.name)
                 }) {
@@ -216,6 +236,12 @@ fun SettingsScreen(modifier: Modifier = Modifier, onOpenGallery: () -> Unit = {}
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text(stringResource(R.string.action_import_rtsp))
+        }
+        OutlinedButton(
+            onClick = { exportLauncher.launch("frigdroid-rtsp-feeds.txt") },
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(stringResource(R.string.action_export_rtsp))
         }
         Text(
             stringResource(R.string.settings_live_columns),

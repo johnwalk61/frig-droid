@@ -170,22 +170,14 @@ fun LiveScreen(onOpenCamera: (com.walkerware.frigdroid.data.LiveSource) -> Unit,
                         }
                     }
                 }
-                items(customCameras, key = { "rtsp:" + it.name }) { cam ->
+                items(customCameras.filterNot { it.name in hiddenLive }, key = { "rtsp:" + it.name }) { cam ->
                     Card(onClick = { onOpenCamera(com.walkerware.frigdroid.data.LiveSource.Rtsp(cam)) }) {
-                        Box(
-                            Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(MaterialTheme.colorScheme.surfaceVariant),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("▶", style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.secondary)
-                                Text(cam.name, style = MaterialTheme.typography.labelLarge)
-                                Text(
-                                    stringResource(R.string.rtsp_badge),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
+                        RtspThumbContent(
+                            url = cam.url,
+                            name = cam.name,
+                            showLabel = !FrigateClient.settingsRepo.hideLiveLabels,
+                            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+                        )
                     }
                 }
             }

@@ -43,6 +43,7 @@
     <string name="settings_custom_url">RTSP URL (rtsp://…)</string>
     <string name="settings_add_camera">Add camera</string>
     <string name="action_import_rtsp">Import RTSP list</string>
+    <string name="action_export_rtsp">Export RTSP list</string>
     <string name="action_remove">Remove</string>
     <string name="event_prev">Prev</string>
     <string name="event_next">Next</string>

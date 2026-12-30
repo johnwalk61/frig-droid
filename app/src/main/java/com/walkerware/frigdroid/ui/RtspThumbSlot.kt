@@ -1,0 +1,100 @@
+package com.walkerware.frigdroid.ui
+
+import android.net.Uri
+import android.view.View
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import com.walkerware.frigdroid.R
+import com.walkerware.frigdroid.data.captureViewBitmap
+import com.walkerware.frigdroid.data.freshThumbUri
+import com.walkerware.frigdroid.data.saveThumb
+import kotlinx.coroutines.delay
+
+/** Tile content for a custom RTSP feed: a frame grabbed in the background
+ *  from a hidden muted VLC player (PixelCopy of its layout, cached on
+ *  disk per launch), falling back to the ▶ placeholder when the feed
+ *  won’t play. Opening the camera fullscreen refreshes the frame. */
+@Composable
+fun RtspThumbContent(url: String, name: String, showLabel: Boolean, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    var thumbUri by remember(url) { mutableStateOf<Uri?>(freshThumbUri(context, url)) }
+    var playing by remember(url) { mutableStateOf(false) }
+    var videoView by remember(url) { mutableStateOf<View?>(null) }
+
+    LaunchedEffect(url, playing) {
+        if (playing) {
+            delay(1500)
+            val bmp = videoView?.let { captureViewBitmap(it, 480, 270) }
+            if (bmp != null) {
+                thumbUri = saveThumb(context, url, bmp)
+            }
+            playing = false
+        }
+    }
+
+    Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant)) {
+        val thumb = thumbUri
+        if (thumb != null) {
+            AsyncImage(
+                model = thumb,
+                contentDescription = name,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Column(
+                Modifier.align(Alignment.Center),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text("▶", style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.secondary)
+                Text(name, style = MaterialTheme.typography.labelLarge)
+                Text(
+                    stringResource(R.string.rtsp_badge),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Box(Modifier.size(160.dp, 90.dp).alpha(0f)) {
+                VlcRtspPlayer(
+                    url = url,
+                    muted = true,
+                    onPlaying = { playing = true },
+                    onVideoLayout = { videoView = it },
+                )
+            }
+        }
+        if (showLabel) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(6.dp)
+                    .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+            ) {
+                Text(name, style = MaterialTheme.typography.labelLarge, color = Color.White)
+            }
+        }
+    }
+}

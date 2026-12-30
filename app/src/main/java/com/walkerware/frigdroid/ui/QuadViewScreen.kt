@@ -1,5 +1,6 @@
 package com.walkerware.frigdroid.ui
 
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -69,7 +70,7 @@ fun QuadViewScreen(onBack: () -> Unit, onOpenCamera: (LiveSource) -> Unit) {
         cameras.firstOrNull { stream == it || stream.startsWith("$it" + "_") }
     }
     val ordered = FrigateClient.settingsRepo.orderedNames(streams.ifEmpty { cameras }.filterNot { it in hiddenLive })
-    val items: List<QuadItem> = (ordered.map { QuadItem.Stream(it) } + customCameras.map { QuadItem.Custom(it) }).take(4)
+    val items: List<QuadItem> = (ordered.map { QuadItem.Stream(it) } + customCameras.filterNot { it.name in hiddenLive }.map { QuadItem.Custom(it) }).take(4)
 
     Column(Modifier.fillMaxSize().background(Color.Black)) {
         TopAppBar(
@@ -122,15 +123,12 @@ fun QuadViewScreen(onBack: () -> Unit, onOpenCamera: (LiveSource) -> Unit) {
                                     onClick = { onOpenCamera(LiveSource.Rtsp(item.camera)) },
                                     modifier = Modifier.fillMaxSize(),
                                 ) {
-                                    Box(
-                                        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                            Text("▶", style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.secondary)
-                                            Text(item.camera.name, style = MaterialTheme.typography.labelLarge)
-                                        }
-                                    }
+                                    RtspThumbContent(
+                                        url = item.camera.url,
+                                        name = item.camera.name,
+                                        showLabel = !FrigateClient.settingsRepo.hideLiveLabels,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
                                 }
                             }
                         }

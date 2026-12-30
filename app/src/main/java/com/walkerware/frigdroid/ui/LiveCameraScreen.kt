@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.view.LayoutInflater
+import android.view.View
 import android.view.TextureView
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -105,6 +106,7 @@ fun LiveCameraScreen(source: LiveSource, onBack: () -> Unit, onOpenRecordings: (
     var recording by remember(source) { mutableStateOf(false) }
     var recElapsedSec by remember(source) { mutableIntStateOf(0) }
     var playerTextureView by remember { mutableStateOf<TextureView?>(null) }
+    var playerVideoLayout by remember { mutableStateOf<View?>(null) }
     var savedRecordingUri by remember(source) { mutableStateOf<Uri?>(null) }
     var talking by remember(source) { mutableStateOf(false) }
     var talkSession by remember(source) { mutableStateOf<TalkSession?>(null) }
@@ -189,7 +191,16 @@ fun LiveCameraScreen(source: LiveSource, onBack: () -> Unit, onOpenRecordings: (
             if (relay != null) {
                 fetchFrameBitmap(FrigateClient.go2rtcFrameUrl(relay))
             } else {
-                playerTextureView?.let { tv -> runCatching { tv.getBitmap(854, 480) }.getOrNull() }
+                val tv = playerTextureView ?: playerVideoLayout?.let { findTextureView(it) }
+                val bmp = tv?.let { runCatching { it.getBitmap(854, 480) }.getOrNull() }
+                    ?: playerVideoLayout?.let { com.walkerware.frigdroid.data.captureViewBitmap(it, 854, 480) }
+                if (bmp != null) {
+                    // Cache as the grid tile thumbnail (refreshed each launch).
+                    withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        com.walkerware.frigdroid.data.saveThumb(context, s.custom.url, bmp)
+                    }
+                }
+                bmp
             }
         }
     }
@@ -316,6 +327,14 @@ fun LiveCameraScreen(source: LiveSource, onBack: () -> Unit, onOpenRecordings: (
         onDispose { talkSession?.stop() }
     }
 
+    // Grab a tile thumbnail shortly after opening a custom RTSP camera.
+    LaunchedEffect(source) {
+        if (source is LiveSource.Rtsp && FrigateClient.relayStreamName(source.custom.url) == null) {
+            delay(3500)
+            captureCurrentFrame()
+        }
+    }
+
     // Recording loop: capture the current picture every ~125 ms and encode
     // to MP4. Leaving the screen (or tapping Stop) finalises and publishes
     // the file to Movies/FrigDroid.
@@ -374,7 +393,7 @@ fun LiveCameraScreen(source: LiveSource, onBack: () -> Unit, onOpenRecordings: (
                     } else if (relayStream != null) {
                         FramePollingView(stream = relayStream, modifier = Modifier.fillMaxSize().zoomableState(zoom))
                     } else {
-                        VlcRtspPlayer(url = s.custom.url, modifier = Modifier.fillMaxSize().zoomableState(zoom), muted = muted, onTextureView = { playerTextureView = it })
+                        VlcRtspPlayer(url = s.custom.url, modifier = Modifier.fillMaxSize().zoomableState(zoom), muted = muted, onTextureView = { playerTextureView = it }, onVideoLayout = { playerVideoLayout = it })
                     }
                 }
                 is LiveSource.Frigate -> {
