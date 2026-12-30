@@ -1,5 +1,6 @@
 package com.walkerware.frigdroid.ui
 
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -10,7 +11,9 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -38,6 +41,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -54,7 +58,7 @@ import com.walkerware.frigdroid.data.FrigateRepository
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, androidx.compose.animation.ExperimentalAnimationApi::class)
 @Composable
 fun LiveScreen(onOpenCamera: (com.walkerware.frigdroid.data.LiveSource) -> Unit, onOpenSettings: () -> Unit, modifier: Modifier = Modifier, onOpenQuad: () -> Unit = {}) {
     val cameras by FrigateRepository.cameras.collectAsState()
@@ -159,25 +163,80 @@ fun LiveScreen(onOpenCamera: (com.walkerware.frigdroid.data.LiveSource) -> Unit,
                                     FrigateClient.latestUrl(camera!!)
                                 }
                                 val thumbUrl = baseUrl + (if ('?' in baseUrl) "&" else "?") + "t=" + tick
-                                val request = ImageRequest.Builder(LocalContext.current)
-                                    .data(thumbUrl)
-                                    .crossfade(false)
-                                    .diskCachePolicy(CachePolicy.DISABLED)
-                                    .memoryCachePolicy(CachePolicy.ENABLED)
-                                    .build()
                                 var loading by remember(stream, tick) { mutableStateOf(true) }
-                                AsyncImage(
-                                    model = request,
-                                    contentDescription = stream,
-                                    contentScale = ContentScale.Crop,
-                                    onLoading = { loading = true },
-                                    onSuccess = { loading = false },
-                                    onError = {
-                                        loading = false
-                                        if (useFrame) frameFailed = true else useFrame = true
-                                    },
-                                    modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)),
-                                )
+                                // Every refresh (auto tick or manual pull)
+                                // slides the new frame in from the bottom
+                                // once it has loaded; first frame just sets.
+                                var displayUrl by remember(stream) { mutableStateOf<String?>(null) }
+                                var slideUrl by remember(stream) { mutableStateOf<String?>(null) }
+                                val slideProgress = remember(stream) { androidx.compose.animation.core.Animatable(1f) }
+                                val ctx = LocalContext.current
+                                BoxWithConstraints(
+                                    Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp))
+                                ) {
+                                    val tileH = maxHeight
+                                    val settled = displayUrl
+                                    if (settled != null) {
+                                        val settledReq = remember(settled) {
+                                            ImageRequest.Builder(ctx)
+                                                .data(settled)
+                                                .crossfade(false)
+                                                .diskCachePolicy(CachePolicy.DISABLED)
+                                                .memoryCachePolicy(CachePolicy.ENABLED)
+                                                .build()
+                                        }
+                                        AsyncImage(
+                                            model = settledReq,
+                                            contentDescription = stream,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    }
+                                    val incomingReq = remember(thumbUrl) {
+                                        ImageRequest.Builder(ctx)
+                                            .data(thumbUrl)
+                                            .crossfade(false)
+                                            .diskCachePolicy(CachePolicy.DISABLED)
+                                            .memoryCachePolicy(CachePolicy.ENABLED)
+                                            .build()
+                                    }
+                                    AsyncImage(
+                                        model = incomingReq,
+                                        contentDescription = stream,
+                                        contentScale = ContentScale.Crop,
+                                        onLoading = { loading = true },
+                                        onSuccess = {
+                                            loading = false
+                                            if (displayUrl != thumbUrl) {
+                                                if (displayUrl != null) {
+                                                    scope.launch {
+                                                        slideProgress.snapTo(0f)
+                                                        slideUrl = thumbUrl
+                                                        slideProgress.animateTo(
+                                                            1f,
+                                                            androidx.compose.animation.core.tween(600)
+                                                        )
+                                                        displayUrl = thumbUrl
+                                                        slideUrl = null
+                                                    }
+                                                } else {
+                                                    displayUrl = thumbUrl
+                                                }
+                                            }
+                                        },
+                                        onError = {
+                                            loading = false
+                                            if (useFrame) frameFailed = true else useFrame = true
+                                        },
+                                        modifier = Modifier.fillMaxSize().then(
+                                            if (slideUrl == thumbUrl) {
+                                                Modifier.offset(y = tileH * (1f - slideProgress.value))
+                                            } else {
+                                                Modifier.alpha(0f)
+                                            }
+                                        ),
+                                    )
+                                }
                                 if (loading) {
                                     Box(
                                         Modifier
