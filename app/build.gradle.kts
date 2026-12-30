@@ -32,8 +32,8 @@ android {
         applicationId = "com.walker.walkerfrigdroid"
         minSdk = 26
         targetSdk = 37
-        versionCode = 8
-        versionName = "1.7"
+        versionCode = 9
+        versionName = "1.8"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -90,4 +90,5 @@ dependencies {
     implementation(libs.media3.rtsp)
     implementation(libs.media3.exoplayer.hls)
     implementation(libs.webrtc)
+    implementation(libs.libvlc)
 }

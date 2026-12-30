@@ -374,7 +374,7 @@ fun LiveCameraScreen(source: LiveSource, onBack: () -> Unit, onOpenRecordings: (
                     } else if (relayStream != null) {
                         FramePollingView(stream = relayStream, modifier = Modifier.fillMaxSize().zoomableState(zoom))
                     } else {
-                        RtspPlayer(url = s.custom.url, modifier = Modifier.fillMaxSize(), muted = muted, onToggleMute = { muted = !muted }, videoModifier = Modifier.zoomableState(zoom), showMuteButton = false, onTextureView = { playerTextureView = it })
+                        VlcRtspPlayer(url = s.custom.url, modifier = Modifier.fillMaxSize().zoomableState(zoom), muted = muted, onTextureView = { playerTextureView = it })
                     }
                 }
                 is LiveSource.Frigate -> {
@@ -544,18 +544,18 @@ private fun FramePollingView(stream: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun RtspPlayer(url: String, modifier: Modifier = Modifier, muted: Boolean = false, onToggleMute: () -> Unit = {}, videoModifier: Modifier = Modifier, showMuteButton: Boolean = true, onTextureView: (TextureView?) -> Unit = {}, onError: (() -> Unit)? = null) {
+private fun RtspPlayer(url: String, modifier: Modifier = Modifier, muted: Boolean = false, onToggleMute: () -> Unit = {}, videoModifier: Modifier = Modifier, showMuteButton: Boolean = true, forceTcp: Boolean = true, onTextureView: (TextureView?) -> Unit = {}, onError: (() -> Unit)? = null) {
     val context = LocalContext.current
     var error by remember(url) { mutableStateOf<String?>(null) }
-    val player = remember(url) {
+    val player = remember(url, forceTcp) {
         ExoPlayer.Builder(context).build().apply {
-            // Force RTP-over-TCP: UDP media ports aren't published through
-            // Docker/Tailscale, but the RTSP relay control port (8554) is.
-            setMediaSource(
-                RtspMediaSource.Factory()
-                    .setForceUseRtpTcp(true)
-                    .createMediaSource(MediaItem.fromUri(url))
-            )
+            // Relay streams force RTP-over-TCP: UDP media ports aren't
+            // published through Docker/Tailscale, but the RTSP relay control
+            // port (8554) is. Custom/public cams use the default transport
+            // (UDP with TCP fallback) — some reject forced-TCP SETUP (400).
+            val factory = RtspMediaSource.Factory()
+            if (forceTcp) factory.setForceUseRtpTcp(true)
+            setMediaSource(factory.createMediaSource(MediaItem.fromUri(url)))
             prepare()
             playWhenReady = true
             addListener(object : androidx.media3.common.Player.Listener {
