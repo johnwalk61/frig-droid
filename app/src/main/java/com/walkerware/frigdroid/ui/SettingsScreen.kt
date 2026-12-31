@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import com.walkerware.frigdroid.R
 import com.walkerware.frigdroid.data.FrigateClient
 import com.walkerware.frigdroid.data.FrigateRepository
+import com.walkerware.frigdroid.SuiteGrants
 import com.walkerware.frigdroid.data.UpdateChecker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -119,6 +120,25 @@ fun SettingsScreen(modifier: Modifier = Modifier, onOpenGallery: () -> Unit = {}
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(stringResource(R.string.tab_settings), style = MaterialTheme.typography.headlineMedium)
+        OutlinedButton(
+            onClick = {
+                when {
+                    !SuiteGrants.isInstalled(context) ->
+                        Toast.makeText(context, "Install Shizuku first", Toast.LENGTH_LONG).show()
+                    !SuiteGrants.isRunning() ->
+                        Toast.makeText(context, "Shizuku server not running — open Shizuku to start it", Toast.LENGTH_LONG).show()
+                    else -> {
+                        val started = SuiteGrants.grantAll(context)
+                        Toast.makeText(
+                            context,
+                            if (started) "Granting all Walker permissions…" else "Shizuku grant failed",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("Grant all permissions (suite)") }
         UpdateCard()
         OutlinedTextField(
             value = url,

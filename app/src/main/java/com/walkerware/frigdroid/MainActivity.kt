@@ -6,6 +6,7 @@ import android.view.WindowManager
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -48,6 +49,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        SuiteGrants.ensureListener(this)
+        SuiteGrants.onDone = {
+            Toast.makeText(this, "All Walker permissions granted", Toast.LENGTH_SHORT).show()
+        }
         setContent {
             FrigDroidTheme {
                 Root()

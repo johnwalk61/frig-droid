@@ -32,8 +32,8 @@ android {
         applicationId = "com.walker.walkerfrigdroid"
         minSdk = 26
         targetSdk = 37
-        versionCode = 18
-        versionName = "1.17"
+        versionCode = 19
+        versionName = "1.17.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -91,4 +91,6 @@ dependencies {
     implementation(libs.media3.exoplayer.hls)
     implementation(libs.webrtc)
     implementation(libs.libvlc)
+    implementation("dev.rikka.shizuku:api:13.1.5")
+    implementation("dev.rikka.shizuku:provider:13.1.5")
 }
