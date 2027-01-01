@@ -18,7 +18,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -78,14 +80,54 @@ private fun Root() {
     }
 
     // Android 17 (target SDK 37) blocks local-network access until granted.
+    // Offer the Shizuku suite grant first; the system dialog is the fallback.
     val context = LocalContext.current
-    val localNetworkLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    var localNetworkGranted by remember {
+        mutableStateOf(
+            Build.VERSION.SDK_INT < 37 ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+    var showLocalNetworkPrompt by remember { mutableStateOf(false) }
+    val localNetworkLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        localNetworkGranted = granted
+        if (granted) showLocalNetworkPrompt = false
+    }
     LaunchedEffect(Unit) {
-        if (Build.VERSION.SDK_INT >= 37 &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_LOCAL_NETWORK) != PackageManager.PERMISSION_GRANTED
-        ) {
-            localNetworkLauncher.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
-        }
+        if (!localNetworkGranted) showLocalNetworkPrompt = true
+    }
+    if (showLocalNetworkPrompt && !localNetworkGranted) {
+        AlertDialog(
+            onDismissRequest = { showLocalNetworkPrompt = false },
+            title = { Text("Local network permission") },
+            text = {
+                Text("Android 17 blocks access to your Frigate server on the local network until this permission is granted. You can grant it for the whole Walker suite through Shizuku, or allow it manually.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    when {
+                        !SuiteGrants.isInstalled(context) ->
+                            Toast.makeText(context, "Install Shizuku first", Toast.LENGTH_LONG).show()
+                        !SuiteGrants.isRunning() ->
+                            Toast.makeText(context, "Shizuku server not running — open Shizuku to start it", Toast.LENGTH_LONG).show()
+                        else -> {
+                            val started = SuiteGrants.grantAll(context)
+                            Toast.makeText(
+                                context,
+                                if (started) "Granting all Walker permissions…" else "Shizuku grant failed",
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                            showLocalNetworkPrompt = false
+                        }
+                    }
+                }) { Text("Grant via Shizuku") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    localNetworkLauncher.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
+                }) { Text("Allow manually") }
+            },
+        )
     }
 
     val keepScreenOn by FrigateClient.settingsRepo.keepScreenOn.collectAsState()
